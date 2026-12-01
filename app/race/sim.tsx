@@ -9,8 +9,8 @@
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFrame } from "@react-three/fiber";
 import type { TrackData } from "@/lib/tracks/types";
-import { setWorldVelocity, worldVelocity } from "@/lib/sim/carModel";
-import { placeCar, SimWorld, type SimCar } from "@/lib/sim/world";
+import { gearForSpeed, setWorldVelocity, worldVelocity } from "@/lib/sim/carModel";
+import { SimWorld, type SimCar } from "@/lib/sim/world";
 
 const SimContext = createContext<SimWorld | null>(null);
 
@@ -123,18 +123,20 @@ export class SimBody {
     return this.car.spec.massKg;
   }
 
+  /** Moves the car without touching its drivetrain (gear, rpm, wheel spin). */
   setTranslation(p: V3, _wake?: boolean): void {
     const s = this.car.state;
-    const speed = Math.hypot(s.vx, s.vy);
-    const yawRate = s.yawRate;
-    const vy = s.vy;
-    const vx = s.vx;
-    placeCar(this.world, this.car, p.x, p.z, s.yaw, 0);
-    // placeCar resets dynamics; keep the velocity the caller had.
-    s.vx = vx;
-    s.vy = vy;
-    s.yawRate = yawRate;
-    for (const w of s.wheels) w.omega = speed / this.car.spec.wheelRadius;
+    s.x = p.x;
+    s.z = p.z;
+    this.car.probe.i = -1;
+    this.car.lastStation = -1;
+    const keep = this.car.distance;
+    this.world.settle(this.car);
+    this.car.distance = keep;
+    this.car.lastStation = this.car.probe.s;
+    this.car.prev.x = p.x;
+    this.car.prev.z = p.z;
+    this.car.prev.y = this.car.y;
   }
 
   setRotation(q: Q4, _wake?: boolean): void {
@@ -148,8 +150,10 @@ export class SimBody {
   setLinvel(v: V3, _wake?: boolean): void {
     const s = this.car.state;
     setWorldVelocity(s, v.x, v.z);
+    // Wheels roll at the new road speed, in a gear that suits it.
     const omega = s.vx / this.car.spec.wheelRadius;
     for (const w of s.wheels) w.omega = omega;
+    if (s.gear !== 0) s.gear = s.vx > 1 ? gearForSpeed(s.vx, this.car.spec) : 1;
   }
 
   setAngvel(v: V3, _wake?: boolean): void {

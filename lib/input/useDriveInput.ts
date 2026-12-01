@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-// BRAKE_RAMP_SECONDS is the shared anti-flip brake shaping, documented where
+// BRAKE_RAMP_SECONDS is the shared brake pedal rise time, documented where
 // it is defined. It lives in ./steering rather than here because it is a
 // property of the car, not of this input path: the landing page's time attack
 // applies the same ramp, and the two must not be able to drift apart.
@@ -399,11 +399,7 @@ export function useDriveInput(
       const keyboardBrake = anyPressed(pressed, boundKeys("brake")) ? 1 : 0;
       const brakeTarget = Math.max(keyboardBrake, padBrake ?? 0, touchBrake);
       input.current.brake =
-        brakeTarget === 0
-          ? 0
-          : absEnabled.current
-            ? Math.min(input.current.brake + dt / BRAKE_RAMP_SECONDS, brakeTarget)
-            : brakeTarget;
+        brakeTarget === 0 ? 0 : Math.min(input.current.brake + dt / BRAKE_RAMP_SECONDS, brakeTarget);
       input.current.rewind = anyPressed(pressed, boundKeys("rewind"));
       input.current.deploy = anyPressed(pressed, boundKeys("deploy")) || (touch?.deploy ?? false);
       input.current.overtake = anyPressed(pressed, boundKeys("overtake")) || (touch?.overtake ?? false);

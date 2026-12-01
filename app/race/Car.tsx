@@ -989,6 +989,9 @@ export function Car({
     if (!controller || !body) return;
     // Post-race replay: the whole field is posed from the recording and the
     // simulation (race clock, lap timer, AI) holds, like the instant replay.
+    // Posed from a recording (replays, flashback scrubbing): the car leaves
+    // the simulation for this tick; normal driving below puts it back.
+    body.car.kinematic = true;
     const raceReplay = raceReplayRef?.current;
     if (raceReplay?.active) {
       stepRaceReplay(raceReplay, world.timestep);
@@ -1151,6 +1154,8 @@ export function Car({
       rewindCursorRef.current = 0;
       wasRewindingRef.current = false;
     }
+
+    body.car.kinematic = false;
 
     // Grid start: no throttle or Push-to-Pass before the lights (no jumped
     // starts, no battery drained into a locked driveline), and the car

@@ -411,7 +411,16 @@ export function AICar({
       car.input.lowDrag = false;
     } else {
       const scBase = safetyCarRef?.current ? safetyCarCapMs(safetyCarRef.current) : null;
-      ai.speedCap = scBase === null ? Infinity : scBase + catchUpBonusMs(null);
+      let gap: number | null = null;
+      if (scBase !== null) {
+        // Nearest car ahead on the road (by distance raced), so the queue
+        // closes up behind the safety car; the leader gets no bonus.
+        for (const other of world.cars) {
+          const d = other.distance - car.distance;
+          if (other !== car && !other.ghost && d > 0 && (gap === null || d < gap)) gap = d;
+        }
+      }
+      ai.speedCap = scBase === null ? Infinity : scBase + catchUpBonusMs(gap);
       driveAI(ai, world, world.timestep, { raceStarted });
     }
 

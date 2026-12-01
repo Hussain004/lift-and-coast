@@ -153,7 +153,8 @@ export function driveAI(ai: AIDriver, world: SimWorld, dt: number, ctx: DriveCon
   inp.autoGear = true;
   inp.shiftUp = false;
   inp.shiftDown = false;
-  inp.deploy = 0.9;
+  // Same baseline MGU-K deployment the player's car runs when not boosting.
+  inp.deploy = 0.75;
 
   if (!ctx.raceStarted) {
     ai.sinceStart = -1;
@@ -213,8 +214,10 @@ export function driveAI(ai: AIDriver, world: SimWorld, dt: number, ctx: DriveCon
       if (overlaps) {
         // Never closer than I could stop to its speed (assume ~2.5 g, minus margin).
         const vo = speedOf(other.state);
-        const room = Math.max(0, gap - 5.5);
-        followCap = Math.min(followCap, Math.sqrt(vo * vo + 2 * 24 * room));
+        // Opening lap: the pack is nose to tail, so leave more room.
+        const firstLap = car.distance < 2000;
+        const room = Math.max(0, gap - (firstLap ? 7.5 : 5.5));
+        followCap = Math.min(followCap, Math.sqrt(vo * vo + 2 * (firstLap ? 16 : 24) * room));
         if (gap < aheadGap) {
           ahead = other;
           aheadGap = gap;
@@ -279,6 +282,8 @@ export function driveAI(ai: AIDriver, world: SimWorld, dt: number, ctx: DriveCon
       ai.modeTimer = 1.5;
     } else {
       ai.laneTarget = clampLane(ahead.probe.lateral + ai.attackSide * 2.9);
+      // Overtake button: full deployment while making the move.
+      inp.deploy = 1;
     }
   } else if (ai.mode === "follow" && !ahead) {
     ai.mode = "race";

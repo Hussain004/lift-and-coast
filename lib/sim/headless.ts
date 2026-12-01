@@ -5,6 +5,7 @@ import type { TrackData } from "../tracks/types";
 import { createAIDriver, driveAI, type AIDriver } from "./aiDriver";
 import { getRaceLine } from "./raceLine";
 import { createSimCar, placeCar, SimWorld } from "./world";
+import { gridSlot } from "../race/grid";
 
 export interface HeadlessResult {
   laps: number[][];
@@ -24,25 +25,20 @@ export function runHeadlessRace(
   laps: number,
   difficulty: AIDifficulty = "pro",
   seed = 1,
-  maxSeconds = 60 * 60
+  maxSeconds = 60 * 60,
+  /** Grid slot of a stand-in for the player that launches this many seconds late. */
+  lateStart?: { slot: number; seconds: number }
 ): HeadlessResult {
   const world = new SimWorld(track);
   const line = getRaceLine(track);
   const g = world.geom;
   const drivers: AIDriver[] = [];
-  // Grid: two columns, 8 m apart, staggered, behind the line.
+  // The game's grid (lib/race/grid.ts): pole on the start point, then
+  // staggered rows walked back along the centreline.
   codes.forEach((code, k) => {
-    const back = 10 + k * 8;
-    const s = g.length - back;
-    const i = Math.floor(s / g.spacing) % g.n;
-    const lat = (k % 2 === 0 ? -1 : 1) * Math.min(2.5, g.halfWidth[i] - 1.5);
-    const x = g.x[i] + g.rx[i] * lat;
-    const z = g.z[i] + g.rz[i] * lat;
-    const yaw = Math.atan2(-g.tx[i], -g.tz[i]);
-    const car = world.add(createSimCar(k, x, z, yaw));
-    placeCar(world, car, x, z, yaw, 0);
-    car.distance = -back;
-    car.lastStation = car.probe.s;
+    const spot = gridSlot(track, k);
+    const car = world.add(createSimCar(k, spot.x, spot.z, spot.headingRad));
+    placeCar(world, car, spot.x, spot.z, spot.headingRad, 0);
     drivers.push(createAIDriver(world, car, line, code, difficulty, seed * 1000 + k));
   });
   const lapTimes: number[][] = codes.map(() => []);
@@ -55,7 +51,10 @@ export function runHeadlessRace(
   const events: [number, string, string][] = [];
   const lastRec = drivers.map(() => 0);
   world.onBeforeTick((dt) => {
-    for (const d of drivers) driveAI(d, world, dt, { raceStarted: t > 1 });
+    for (let k = 0; k < drivers.length; k++) {
+      const late = lateStart && lateStart.slot === k ? lateStart.seconds : 0;
+      driveAI(drivers[k], world, dt, { raceStarted: t > 1 + late });
+    }
   });
   while (t < maxSeconds) {
     world.tick();
@@ -71,7 +70,8 @@ export function runHeadlessRace(
       if (lapTimes[k].length < laps) done = false;
       if (c.impactImpulse > 400) {
         contacts++;
-        events.push([t, drivers[k].code, "contact"]);
+        const wall = Math.abs(c.probe.lateral) > world.geom.halfWidth[c.probe.i] + 0.5;
+        events.push([t, drivers[k].code, `${wall ? "wall" : "contact"} s${Math.round(c.probe.s / 50) * 50}`]);
       }
       if (drivers[k].recoveries > lastRec[k]) {
         lastRec[k] = drivers[k].recoveries;

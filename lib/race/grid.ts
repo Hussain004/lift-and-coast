@@ -163,8 +163,9 @@ export function groundElevationAt(track: TrackData, x: number, z: number, y?: nu
 export function gridSlot(track: TrackData, slot: number): GridSpawn {
   const metrics = centerlineMetrics(track);
   const startDistance = startStation(track, metrics);
-  const row = Math.ceil(Math.max(0, slot) / 2);
-  const behind = row * GRID_BEHIND_METERS;
+  // Staggered like a real grid: every slot is GRID_BEHIND_METERS behind the
+  // one before it, alternating sides (16 m between cars on the same side).
+  const behind = Math.max(0, slot) * GRID_BEHIND_METERS;
   const station = stationAtDistance(track, metrics, startDistance - behind);
 
   // Keep pole exactly on the authored start point. Every other row gets its

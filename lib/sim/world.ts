@@ -205,7 +205,9 @@ export class SimWorld {
     car.y = p.y;
     // Unwrapped lap distance.
     if (car.lastStation < 0) {
-      car.distance = p.s;
+      // First placement: a grid slot behind the line is a negative distance,
+      // not most of a lap ahead.
+      car.distance = p.s > g.length / 2 ? p.s - g.length : p.s;
     } else {
       let d = p.s - car.lastStation;
       if (d < -g.length / 2) d += g.length;
@@ -515,7 +517,7 @@ export function placeCar(world: SimWorld, car: SimCar, x: number, z: number, yaw
   const st = createCarState(x, z, yaw, speed, car.spec);
   Object.assign(car.state, st);
   car.probe.i = -1;
-  car.lastStation = -1;
+  // lastStation is kept, so the distance raced carries across the move.
   world.settle(car);
   car.prev.x = x;
   car.prev.z = z;
