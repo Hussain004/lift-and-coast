@@ -31,16 +31,16 @@ export interface RaceLine {
 }
 
 /** Margin from the painted edge to the car's centre on the line. */
-const EDGE_MARGIN = 0.95;
+const EDGE_MARGIN = 1.15;
 /** Empirical: the four-tyre sum overstates what a car with load transfer and
  * a balance limit can use (calibrated against the step model's skidpad). */
-const LATERAL_EFFICIENCY = 0.91;
-const LONG_EFFICIENCY = 0.93;
+const LATERAL_EFFICIENCY = 0.88;
+const LONG_EFFICIENCY = 0.85;
 
 export function lateralCapacity(v: number, spec: CarSpec = F1_2026, grip = 1): number {
   const df = 0.5 * AIR_DENSITY * v * v * spec.clA;
   const perWheel = (spec.massKg * GRAVITY + df) / 4;
-  return (4 * peakTyreForce(perWheel, spec) * grip * LATERAL_EFFICIENCY) / spec.massKg;
+  return (2 * peakTyreForce(perWheel, spec) * (1 + spec.rearGripFactor) * grip * LATERAL_EFFICIENCY) / spec.massKg;
 }
 
 function brakeCapacity(v: number, spec: CarSpec, grip: number): number {
@@ -56,7 +56,7 @@ function driveCapacity(v: number, spec: CarSpec, grip: number, lowDrag: boolean)
   const drag = 0.5 * AIR_DENSITY * vv * vv * (lowDrag ? spec.cdALowDrag : spec.cdA);
   const df = 0.5 * AIR_DENSITY * vv * vv * (lowDrag ? spec.clALowDrag : spec.clA);
   // Rear axle carries ~56% of load under drive.
-  const traction = 2 * peakTyreForce(((spec.massKg * GRAVITY + df) * 0.56) / 2, spec) * grip * 0.9;
+  const traction = 2 * peakTyreForce(((spec.massKg * GRAVITY + df) * 0.56) / 2, spec) * spec.rearGripFactor * grip * 0.9;
   return (Math.min(power / vv, traction) - drag - spec.rollingResistance * spec.massKg * GRAVITY) / spec.massKg;
 }
 

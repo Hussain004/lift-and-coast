@@ -26,6 +26,8 @@ export interface CarSpec {
   wheelInertiaRear: number;
   /** Peak tyre friction at the reference load. */
   mu: number;
+  /** Rear tyres are much wider than the fronts: extra peak grip per load. */
+  rearGripFactor: number;
   /** Load sensitivity: peak force ~ Fz^exp, so mu falls as load climbs. */
   loadExponent: number;
   referenceLoadN: number;
@@ -81,17 +83,18 @@ export const F1_2026: CarSpec = {
   wheelInertiaFront: 0.9,
   wheelInertiaRear: 1.4,
   mu: 1.8,
+  rearGripFactor: 1.1,
   loadExponent: 0.88,
   referenceLoadN: 2000,
   peakSlipAngleRad: 0.1,
   peakSlipRatio: 0.1,
   tyreShapeC: 1.42,
-  rollFrontShare: 0.53,
+  rollFrontShare: 0.55,
   clA: 5.4,
   clALowDrag: 3.0,
   cdA: 1.2,
   cdALowDrag: 0.78,
-  aeroBalanceFront: 0.44,
+  aeroBalanceFront: 0.43,
   icePowerW: 400_000,
   mgukPowerW: 350_000,
   mgukFadeStartMs: 290 / 3.6,
@@ -405,8 +408,13 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
     const spin = Math.max(s.wheels[2].omega, s.wheels[3].omega) * R - s.vx;
     const slip = spin / vRef;
     const limit = spec.peakSlipRatio * 1.05;
-    if (slip > limit) {
-      const cut = Math.min(1, (slip - limit) / (spec.peakSlipRatio * 0.8));
+    // Longitudinal spin, or the rear already sliding sideways (power oversteer).
+    const combined = Math.max(s.wheels[2].slip, s.wheels[3].slip);
+    const cut = Math.max(
+      slip > limit ? Math.min(1, (slip - limit) / (spec.peakSlipRatio * 0.8)) : 0,
+      combined > 1.12 ? Math.min(1, (combined - 1.12) / 0.6) : 0,
+    );
+    if (cut > 0) {
       driveTorque *= 1 - 0.85 * cut;
       s.tcActive = true;
     }
@@ -434,7 +442,7 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
     const vLat = steered ? -vpx * sinD + vpy * cosD : vpy;
     const denom = Math.max(SLIP_MIN_SPEED, Math.abs(vLong));
     const load = loads[i];
-    const peak = peakTyreForce(load, spec) * cond.grip[i];
+    const peak = peakTyreForce(load, spec) * cond.grip[i] * (steered ? 1 : spec.rearGripFactor);
     const kSlip = spec.peakSlipRatio;
     const tanA = Math.tan(spec.peakSlipAngleRad);
 
@@ -446,10 +454,15 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
     let brakeTorque = brake * spec.brakeTorqueTotal * (steered ? spec.brakeBias : 1 - spec.brakeBias) * 0.5;
     if (input.abs && brakeTorque > 0) {
       const lockSlip = (w.omega * R - vLong) / denom;
-      if (lockSlip < -kSlip * 1.1 && Math.abs(vLong) > 3) {
-        const over = Math.min(1, (-lockSlip - kSlip * 1.1) / (kSlip * 1.5));
-        brakeTorque *= 1 - 0.75 * over;
-        s.absActive = true;
+      if (Math.abs(vLong) > 3) {
+        const overLong = lockSlip < -kSlip * 1.1 ? Math.min(1, (-lockSlip - kSlip * 1.1) / (kSlip * 1.5)) : 0;
+        // Also release a wheel already sliding sideways (keeps the car steerable).
+        const overComb = w.slip > 1.15 && lockSlip < -kSlip * 0.3 ? Math.min(1, (w.slip - 1.15) / 0.6) : 0;
+        const over = Math.max(overLong, overComb);
+        if (over > 0) {
+          brakeTorque *= 1 - 0.75 * over;
+          s.absActive = true;
+        }
       }
     }
     const fxAt = (omega: number): number => {

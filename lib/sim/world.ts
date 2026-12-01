@@ -258,7 +258,8 @@ export class SimWorld {
       car.surfaces[i] = surf;
       if (surf.surface === "kerb") kerbs++;
       c.grip[i] = surf.gripMultiplier * car.gripScale * car.wheelGrip[i];
-      c.surfaceDrag[i] = surf.dragCoefficient * 60;
+      // Surface constants were tuned for the old 220 kg car; scale to this mass.
+      c.surfaceDrag[i] = surf.dragCoefficient * (car.spec.massKg / 220);
     }
     car.kerbFraction = kerbs / 4;
   }

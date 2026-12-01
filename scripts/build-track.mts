@@ -588,6 +588,27 @@ function refineWithTrace(
   // Trace frame is y-up; ours is z = -north. Flip to keep handedness.
   let trace: Point[] = raw.points.map(([x, y]) => ({ x, z: -y }));
   trace = dedupeClose(trace, MIN_POINT_SEPARATION_METERS);
+  // Despike: timing positions occasionally arrive out of order, which turns
+  // a straight into a tiny loop. No car path turns more than ~70 degrees
+  // between samples a few metres apart, so drop such points until none remain.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let k = 0; k < trace.length && trace.length > 10; k++) {
+      const a = trace[(k - 1 + trace.length) % trace.length];
+      const b = trace[k];
+      const c = trace[(k + 1) % trace.length];
+      const h1 = Math.atan2(b.z - a.z, b.x - a.x);
+      const h2 = Math.atan2(c.z - b.z, c.x - b.x);
+      let d = Math.abs(h2 - h1);
+      if (d > Math.PI) d = 2 * Math.PI - d;
+      const short = Math.min(Math.hypot(b.x - a.x, b.z - a.z), Math.hypot(c.x - b.x, c.z - b.z)) < 25;
+      if (d > (70 * Math.PI) / 180 && short) {
+        trace.splice(k, 1);
+        changed = true;
+        k--;
+      }
+    }
+  }
   // Coarse rotation search (the trace frame is arbitrarily rotated), then ICP.
   const cb = meanPoint(base);
   const ct = meanPoint(trace);
