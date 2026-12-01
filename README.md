@@ -6,18 +6,27 @@ Real circuit layouts, a living racing line, skill-based driving physics, energy 
 
 **Save the juice. Send the apex.**
 
+## The car
+
+Every car, yours and the AI's, runs the same simulation (`lib/sim`), stepped at 240 Hz under a 60 Hz game tick:
+
+- A planar vehicle model with four tyres: combined-slip magic-formula curves, load sensitivity, longitudinal and lateral load transfer, a limited-slip differential and per-wheel spin solved implicitly
+- 2026-style power: ~400 kW ICE plus a 350 kW MGU-K that fades from 290 to 355 km/h, eight gears, ~0-100 km/h in 2.5 s and ~335 km/h flat out
+- Aero with a high-downforce and a low-drag mode, slipstream behind another car and dirty air that costs downforce in corners
+- Brakes to ~5 g at speed. ABS holds each wheel at a target slip (lower at the rear, and less when the tyre is also cornering) so full pedal stays straight; TC trims drive when a rear spins or slides
+- Track banking, grade and crests, kerbs and runoff surfaces, and walls that are actually solid
+- A car drawn at its simulated size: a 3.4 m wheelbase and 5.2 m long
+
 ## What is in the garage
 
 - 30 real circuit layouts, including the 2026 calendar additions
-- A generated racing line with throttle, lift, trail-brake, and hard-brake zones
+- A minimum-curvature racing line using the full track width, with a speed profile from the car's own grip, and throttle, lift and brake zones
 - A readable racing-line overlay with a thicker broadcast-style ribbon
-- AI difficulty tiers from Rookie to Ace, with personality, mistakes, tire curves, traffic, overtakes, and active racing
-- Seven-speed sequential manual gears with an auto-gear assist
+- AI drivers with authored personalities for the whole 2026 grid (pace, braking, aggression, defence, consistency, tyre care, starts, wet skill): they follow at a safe stopping distance, attack down the inside, defend with one move, yield when beaten into a corner and make mistakes in line with their consistency. Rookie to Ace sets how much of the car's grip they use
+- Eight-speed sequential manual gears with an auto-gear assist
 - Energy harvesting, thermal-limited ERS modes, and Push-to-Pass deployment
 - Lift-and-coast: coasting toward a corner with both pedals free trickles battery charge (a fraction of the braking rate), so backing off early is a real ERS-fuel strategy choice
-- Engine braking: a closed throttle now decelerates the car the way a real formula car does on overrun, stronger in lower gears (player's car; coasting, not under braking)
-- Corner-exit drive: an open differential shares the driven axle's torque, and the cap is tied to what each rear tyre can actually use — a spinning inside wheel stops the outside from hauling either (F1-style power-on understeer at the exit, load-dependent)
-- Driver-aid real: ABS now measures each wheel's slip and modulates brake pressure to hold the tyre at its peak (unlocking a wheel that had locked), on top of the 0.5 s anti-flip application ramp; TC cuts engine force per wheel that spins beyond its longitudinal grip, with a standing-start envelope so launches still ramp in — and the same systems run in the time trial
+- Engine braking on overrun, stronger at high rpm, fading out below walking pace
 - Engineer view: the telemetry panel (4) now shows each wheel's slip live, tinted at the exact thresholds the traction control and ABS intervene at — so lockups and power-on spins are visible, not just felt
 - Steering options (Controls → Steering): a return-rate slider for how quickly the wheel centres, a speed-sensitive lock toggle off for wheel drivers who want full lock at any speed, and an on-screen steering indicator bar for keyboard players to see exactly how much of the input range they are using
 - Brake temperature dial on the MFD CAR page and the race engineer calling it out — a display meter of how hard you are working them (no effect on braking physics)
@@ -58,20 +67,7 @@ The game is entirely client-side. Your setups, championship, best laps, and pref
 
 ## The racing line
 
-The line is generated from each circuit's real centerline and width data. It has two jobs:
-
-1. Give the AI a physically reachable speed target and steering reference.
-2. Give the driver an honest visual guide for where to lift and brake.
-
-The line builder now guards against sharp hairpin offsets, duplicate centerline samples, and start-finish splices. Its speed profile is checked for finite values, track containment, reachable acceleration, reachable braking, and readable zone runs. The AI follows the target-speed profile, not the displayed colors.
-
-For a repeatable solo-line check, run:
-
-```bash
-npm run diagnose:line
-```
-
-That command runs the quality gates and hot-laps every registered circuit with the solo AI controller before racecraft is enabled. It reports the theoretical line lap, measured AI lap, off-track distance, and maximum tilt. The normal test suite still runs the fast analytic checks and the multi-car stability gates.
+`lib/sim/raceLine.ts` builds the line from the circuit's centreline and real widths: a minimum-curvature path (projected Gauss-Seidel on the lateral offset, coarse to fine), then a forward/backward speed pass inside the car's friction circle, including banking and crests. The AI drives that line; the overlay, braking boards, safety car and practice gates show the same one.
 
 ## Race Ops
 
@@ -146,20 +142,15 @@ npx tsc --noEmit
 npm run build
 ```
 
-The deeper diagnostics are available when you are changing physics or AI behavior:
-
-```bash
-npm run diagnose:ai
-npm run diagnose:line
-```
-
-`diagnose:ai` prints per-wheel contact, suspension, and impulse data around excursions. `diagnose:line` measures the generated line first, then measures clean solo AI laps. The multi-car tests then cover launches, traffic, overtakes, parked cars, and Suzuka's bridge after the solo line is stable.
+When changing the car or the AI, `runHeadlessRace` in `lib/sim/headless.ts` runs a whole field from the game's grid without rendering (22 cars, 5 laps in a few seconds) and reports lap times, overtakes, contacts, recoveries and time off track. `tests/sim/` pins the car's acceleration, top speed, braking and coasting, the racing line, and a keyboard-driven lap through the player's real control path.
 
 ## Track data
 
 Circuit geometry comes from the `bacinger/f1-circuits` dataset under the MIT license. Raw polylines live in `data/tracks/raw/`. The processed files in `data/tracks/*.json` are built by projecting the source lon/lat path into a local meter plane, fitting a centripetal Catmull-Rom spline, and resampling it at a fixed arc-length interval.
 
 Track widths come from the vendored `TUMFTM/racetrack-database` files. The build aligns the width frame to the processed centerline with a deterministic ICP fit, then transfers the real per-point width. Monaco's narrow street sections use authored width ranges where no satellite width file exists.
+
+The bacinger outlines are coarse in places (Singapore's turn 1 among them), so where an official position trace is vendored in `data/tracks/raw/trace/` the build fits it to the outline (rigid ICP, then a clamped lateral correction) and uses its corner shapes. Singapore's source polyline also ran the wrong way and is reversed.
 
 Elevation comes from Copernicus DEM GLO-90 samples with a 2D blend around the circuit. The blend is deliberate: a DEM cannot distinguish the two arms of a crossover, so Suzuka's bridge and Monaco's overlapping sections need a shared hillside. Cars drive on a terrain height field built from that profile, not on a flat plane with a pretty texture.
 
@@ -169,14 +160,14 @@ To rebuild every processed circuit:
 npm run build:track
 ```
 
-To add a circuit, place its raw GeoJSON in `data/tracks/raw/`, add it to `scripts/build-track.mts`, register its id and display name in `lib/tracks/registry.ts`, and add a stability entry. The quality and AI gates will then include it automatically.
+To add a circuit, place its raw GeoJSON in `data/tracks/raw/`, add it to `scripts/build-track.mts` and register its id and display name in `lib/tracks/registry.ts`. If an official position trace exists, vendor it in `data/tracks/raw/trace/` and add the direction to `tests/trackDirection.test.ts`.
 
 ## Stack
 
 - Next.js App Router
 - React and TypeScript
 - Three.js through React Three Fiber
-- Rapier physics through `@react-three/rapier`
+- The project's own vehicle simulation (`lib/sim`)
 - Zustand for client state
 - Vitest for unit, geometry, physics, and AI tests
 

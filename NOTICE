@@ -17,6 +17,12 @@ Third-party data bundled with this repository:
 - Per-point track widths: TUMFTM racetrack-database files in
   data/tracks/raw/tumftm/ (GNU LGPL-3.0 - see LICENSE-LGPL-3.0.txt
   alongside them; only the published data files are used).
+- Circuit position traces: per-circuit lap position samples from the
+  MultiViewer API (api.multiviewer.app, derived from Formula 1 live
+  timing data), vendored in data/tracks/raw/trace/ and used only to refine
+  corner geometry at build time. Their licensing is unclear: they come from
+  F1's timing feed, which is not openly licensed. Remove the folder and
+  rebuild to fall back to the MIT-licensed outlines alone.
 - Elevation samples: Copernicus DEM GLO-90 via the Open-Meteo elevation
   API, vendored in data/tracks/raw/elevation/.
 - Menu world-map coastlines: Natural Earth 110m land (public domain),

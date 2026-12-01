@@ -1,5 +1,11 @@
 # LIFT & COAST — Improvement Plan
 
+> **Superseded (Dec 2026).** This plan was written for the Rapier raycast car,
+> which has been replaced by `lib/sim` (tyre-model car, minimum-curvature line,
+> new AI). Its physics findings and ground rules (the 1750 N thrust cap, "never
+> perturb the AI", the 0.5 s anti-flip brake ramp, no brake bias) no longer
+> apply. The non-physics feature ideas below are still valid reading.
+
 *Written Nov 2026 after a full pass over the codebase. Headline request: make the
 drivability better and closer to the real F1 driving experience, then list the
 other improvements and features worth adding.*
