@@ -2203,7 +2203,7 @@ export function Car({
         // After endLap above, so getReference() reflects this lap's just-
         // promoted ghost samples rather than the previous best's.
         savePersonalBest(track.id, {
-          schemaVersion: 1,
+          schemaVersion: 2,
           bestLapSeconds: lap.lastLapSeconds,
           ghost: ghostRecorderRef.current.getReference() ?? [],
         }).catch(() => {});

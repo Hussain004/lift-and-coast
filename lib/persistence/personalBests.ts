@@ -9,16 +9,13 @@ import { PERSONAL_BESTS_STORE, idbGet, idbPut, openDB } from "./db";
  * alongside the time - too much to reasonably store as a single string.
  */
 export interface PersonalBestRecord {
-  schemaVersion: 1;
+  /** 2 = laps on the lib/sim car model and trace-refined circuits. */
+  schemaVersion: 2;
   bestLapSeconds: number;
   ghost: GhostSample[];
 }
 
-const CURRENT_SCHEMA_VERSION = 1;
-
-function legacyBestLapKey(trackId: string) {
-  return `lift-and-coast:best-lap:${trackId}`;
-}
+const CURRENT_SCHEMA_VERSION = 2;
 
 /**
  * Loads the saved personal best for a track. If no IndexedDB record exists
@@ -32,20 +29,9 @@ export async function loadPersonalBest(trackId: string): Promise<PersonalBestRec
   if (typeof indexedDB === "undefined") return null;
   const db = await openDB();
   const existing = await idbGet<PersonalBestRecord>(db, PERSONAL_BESTS_STORE, trackId);
-  if (existing) return existing;
-
-  if (typeof window === "undefined") return null;
-  const raw = window.localStorage.getItem(legacyBestLapKey(trackId));
-  const legacySeconds = raw === null ? null : Number(raw);
-  if (legacySeconds === null || !Number.isFinite(legacySeconds)) return null;
-
-  const migrated: PersonalBestRecord = {
-    schemaVersion: CURRENT_SCHEMA_VERSION,
-    bestLapSeconds: legacySeconds,
-    ghost: [],
-  };
-  await idbPut(db, PERSONAL_BESTS_STORE, trackId, migrated);
-  return migrated;
+  // Older records were set on the previous car and circuit geometry: left in
+  // place, ignored; the first lap on the new car becomes the best.
+  return existing?.schemaVersion === CURRENT_SCHEMA_VERSION ? existing : null;
 }
 
 export async function savePersonalBest(trackId: string, record: PersonalBestRecord): Promise<void> {

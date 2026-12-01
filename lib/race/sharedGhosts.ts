@@ -6,6 +6,7 @@
 // fail.
 
 import { headersFor, type LeaderboardConfig, type LeaderboardTransport } from "./leaderboardClient";
+import { PHYSICS_ERA_START } from "./leaderboard";
 
 const REQUEST_TIMEOUT_MS = 6000;
 
@@ -55,6 +56,7 @@ export function buildGhostInfoQuery(
   const params = new URLSearchParams({
     select: "lap_id,lap_ms,driver_code,player_name",
     track_id: `eq.${trackId}`,
+    created_at: `gte.${PHYSICS_ERA_START}`,
     limit: "1",
   });
   if (kind === "world-record") {

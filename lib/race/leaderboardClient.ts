@@ -21,6 +21,7 @@
 import {
   bestPerPlayer,
   isSubmittableLap,
+  PHYSICS_ERA_START,
   sortLeaderboard,
   type LapSubmission,
   type LeaderboardEntry,
@@ -110,6 +111,7 @@ export function buildLeaderboardQuery(trackId: string, limit: number): string {
     select:
       "track_id,lap_ms,driver_code,team_id,compound,created_at,player_name,user_id,client_id",
     track_id: `eq.${trackId}`,
+    created_at: `gte.${PHYSICS_ERA_START}`,
     order: "lap_ms.asc",
     limit: String(bounded),
   });
@@ -130,6 +132,7 @@ export function buildMyTimesQuery(userId: string, limit: number): string {
   const params = new URLSearchParams({
     select: "track_id,lap_ms,driver_code,team_id,compound,created_at,player_name,user_id",
     user_id: `eq.${userId}`,
+    created_at: `gte.${PHYSICS_ERA_START}`,
     order: "lap_ms.asc",
     limit: String(bounded),
   });

@@ -12,6 +12,14 @@
  * their record, not their race.
  */
 
+/**
+ * Laps and ghosts set before this instant were driven on the old car model
+ * and circuit geometry, so the board and ghost picks read only newer rows.
+ * Old rows stay in the table untouched. (A schema-level era column would be
+ * the durable fix; it is a shared-table change, so it is left to the owner.)
+ */
+export const PHYSICS_ERA_START = "2026-12-02T00:00:00Z";
+
 /** A row on the public board. Mirrors the table in supabase/migrations. */
 export interface LeaderboardEntry {
   trackId: string;
