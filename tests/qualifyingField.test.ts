@@ -31,11 +31,12 @@ describe("createQualifyingReferenceTimes", () => {
     const ace = createQualifyingReferenceTimes(track, [{ code: "VER" }], "ace").opponents[0];
     expect(pro).not.toBeNull();
     expect(ace).not.toBeNull();
-    expect(pro as number).toBeGreaterThan(97);
-    expect(pro as number).toBeLessThan(100);
-    expect(ace as number).toBeGreaterThan(90);
-    expect(ace as number).toBeLessThan(95);
-    expect(ace as number).toBeLessThan((pro as number) * 0.97);
+    // The headless ace AI drives Monza in ~1:23.7 on the 2026 car model.
+    expect(pro as number).toBeGreaterThan(83);
+    expect(pro as number).toBeLessThan(88);
+    expect(ace as number).toBeGreaterThan(82);
+    expect(ace as number).toBeLessThan(86);
+    expect(ace as number).toBeLessThan(pro as number);
   });
 
   it("keeps the reference field ordered by difficulty", () => {

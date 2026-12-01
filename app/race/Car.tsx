@@ -7,43 +7,22 @@ import { useRapier, useBeforePhysicsStep, SimBody, SimController, RIDE_HEIGHT } 
 import { lateralCapacity } from "@/lib/sim/raceLine";
 import { createSimCar, renderPose } from "@/lib/sim/world";
 import {
-  ANGULAR_DAMPING,
   CAR_WHEELS,
-  CHASSIS_HALF_EXTENTS,
-  CHASSIS_MASS,
-  DEFAULT_BRAKE_FORCE,
-  DEFAULT_ENGINE_FORCE,
-  DEFAULT_STABILIZE_STRENGTH,
-  LINEAR_DAMPING,
   OFF_TRACK_RESET_METERS,
-  applyCarControls,
-  applyDragImpulse,
-  applyKerbRideHeights,
-  applyLoadSensitiveFriction,
-  applySurfaceDragImpulse,
   computeSignedForwardSpeed,
-  applyVehicleStabilityTorques,
-  createCarController,
   wheelGroundPositions,
   yawFromQuaternion,
-  STATIC_WHEEL_LOAD_N,
 } from "@/lib/physics/vehicle";
-import { computeDownforceN, towDragScale } from "@/lib/physics/aero";
 import { createEnergySystem, overtakeModeActive, type EnergyMode } from "@/lib/physics/energy";
 import { fuelAdditionalMassKg, FUEL_MASS_UPDATE_THRESHOLD_KG } from "@/lib/physics/fuelMass";
-import { createSlipTracker } from "@/lib/physics/slipAssist";
 import { createBrakeTempModel } from "@/lib/physics/brakeTemp";
 import { createWeatherSystem } from "@/lib/physics/weather";
 import { unwrapGap } from "@/lib/ai/racecraft";
 import {
   createGearboxState,
-  engineTorqueMultiplier,
-  gearboxSpeedMs,
-  rpmForGear,
   IDLE_RPM,
   REDLINE_RPM,
   SHIFT_UP_RPM,
-  isReverse,
 } from "@/lib/physics/gearbox";
 import {
   applyComponentDamage,
@@ -60,7 +39,6 @@ import { loadDamageMode } from "@/lib/settings/damagePref";
 import {
   WHEEL_ORDER,
   emptyTelemetrySample,
-  slipAngleDeg,
   type TelemetrySample,
 } from "@/lib/race/telemetry";
 import { useDriveInput, type CameraMode, type DriveInput } from "@/lib/input/useDriveInput";
@@ -119,9 +97,8 @@ import {
   checkTrackLimits,
   worldEdgeResetMeters,
 } from "@/lib/tracks/trackLimits";
-import { sampleWheelSurfaces } from "@/lib/tracks/surfaces";
 import { computeSectorGates } from "@/lib/tracks/sectors";
-import { createOvertakeSystem, OVERTAKE_BOOST_MULTIPLIER } from "@/lib/physics/overtake";
+import { createOvertakeSystem } from "@/lib/physics/overtake";
 import { createStrategySystem } from "@/lib/race/strategy";
 import { createReplayController, REPLAY_CAPACITY_SECONDS, type SharedReplay, type TelemetryFrame } from "@/lib/race/replay";
 import type { RaceControlHandle, RaceOpsCommand, RaceOpsSnapshot, WeatherHandle } from "@/lib/race/raceOps";
@@ -867,13 +844,8 @@ export function Car({
   // first physics step always applies the session's initial fuel load as
   // body mass, instead of waiting for a 0.25 kg change.
   const appliedFuelMassRef = useRef(-1);
-  // IMPROVEMENTS.md A2/A3-lite: per-wheel slip measurement for the
-  // player's real ABS/TC. One tracker for the car, fed every physics tick
-  // (the AI has none; its call sites omit the assist bundle).
-  const slipTrackerRef = useRef(createSlipTracker());
-  // IMPROVEMENTS.md A9: brake temperature/fade model, fed post-step with
-  // each tick's applied impulses. Only its effectiveness reaches the control
-  // path, as a multiplier; the AI never gets this (its braking is validated).
+  // Brake temperature model (a display dial), fed each tick with the
+  // per-wheel braking forces.
   const brakeModelRef = useRef(createBrakeTempModel());
   const overtakeSystem = useMemo(
     () => createOvertakeSystem(track, sessionMode),
@@ -896,6 +868,9 @@ export function Car({
   // through the RigidBody-shaped SimBody adapter.
   useEffect(() => {
     const car = createSimCar(0, gridSpot.x, gridSpot.z, gridSpot.headingRad);
+    // Final drive (setup): >1 is a longer overall ratio - quicker
+    // acceleration, earlier shifts, lower top speed.
+    car.spec.gearRatios = car.spec.gearRatios.map((r) => r * setupFinalDrive);
     world.add(car);
     const body = new SimBody(car, world);
     chassisRef.current = body;
@@ -1526,11 +1501,7 @@ export function Car({
         brake: gatedDriveInput.brake,
         steer: gatedDriveInput.steer,
         gear: gearboxRef.current.gear,
-        rpm: rpmForGear(
-          gearboxSpeedMs(gearboxRef.current, speedForOps),
-          gearboxRef.current.gear,
-          gearboxRef.current.finalDriveScale
-        ),
+        rpm: (chassisRef.current?.car.state.rpm ?? IDLE_RPM),
         batteryFraction: energyStatus.batteryFraction,
         tireGrip: strategyState.compoundGripMultiplier * weatherGrip,
         overtakeActive: overtakeState.active,
@@ -1864,17 +1835,13 @@ export function Car({
       // applyCarControls: the rev counter has to read the gearing the engine
       // is actually turning, or the slider would be invisible on the HUD and
       // in the telemetry overlay while still changing the car.
-      const rpm = rpmForGear(
-        gearboxSpeedMs(gearboxRef.current, controller.currentVehicleSpeed()),
-        gearboxRef.current.gear,
-        gearboxRef.current.finalDriveScale
-      );
+      const rpm = controller.car.state.rpm;
       hud.speedKmh = Math.abs(controller.currentVehicleSpeed()) * 3.6;
-      hud.gear = isReverse(gearboxRef.current.gear) ? "R" : `${gearboxRef.current.gear}`;
+      hud.gear = controller.car.state.gear === 0 ? "R" : `${controller.car.state.gear}`;
       hud.rpm01 = Math.min(1, Math.max(0, (rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM)));
       // The shift light teaches the auto-assist's optimal band (the skill
       // manual drivers learn by feel).
-      hud.rpmZone = rpm >= SHIFT_UP_RPM ? "shift" : engineTorqueMultiplier(rpm) >= 0.99 ? "band" : "low";
+      hud.rpmZone = rpm >= SHIFT_UP_RPM ? "shift" : rpm >= 10500 ? "band" : "low";
       hud.throttle = Math.min(1, Math.max(0, input.current.throttle));
       hud.brake = Math.min(1, Math.max(0, input.current.brake));
       hud.steer = Math.min(1, Math.max(-1, input.current.steer));
@@ -1959,11 +1926,7 @@ export function Car({
       // lib/tracks/minimap.ts): forward is (-sin yaw, -cos yaw).
       const forwardMs = lv.x * -Math.sin(yaw) + lv.z * -Math.cos(yaw);
       const lateralMs = lv.x * Math.cos(yaw) - lv.z * Math.sin(yaw);
-      const audioRpm = rpmForGear(
-        gearboxSpeedMs(gearboxRef.current, controller.currentVehicleSpeed()),
-        gearboxRef.current.gear,
-        gearboxRef.current.finalDriveScale
-      );
+      const audioRpm = controller.car.state.rpm;
       const skid01 = skidAmount01(lateralMs, forwardMs);
       audioRef.current.player = {
         rpm01: rpmTo01(audioRpm),

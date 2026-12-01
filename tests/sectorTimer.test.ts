@@ -56,9 +56,9 @@ describe("createSectorTimer", () => {
       if (crossing) crossings.push(crossing);
     }
     expect(crossings.map((crossing) => crossing.sectorIndex)).toEqual([0, 1]);
-    // The authored second gate is centerline index 1437, not the false
-    // projection crossing at 1004: 718 samples * 0.05s = 35.9s.
-    expect(crossings[1].sectorSeconds).toBeCloseTo(35.9, 1);
+    // The authored second gate, not the false projection crossing at the
+    // hairpin: 716 samples * 0.05s on the trace-refined centreline.
+    expect(crossings[1].sectorSeconds).toBeCloseTo(35.8, 1);
   });
 
   it("does not register a gate out of order (skipping ahead)", () => {

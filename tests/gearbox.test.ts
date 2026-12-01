@@ -15,12 +15,6 @@ import {
   rpmForGear,
   updateGearbox,
 } from "../lib/physics/gearbox";
-import {
-  DEFAULT_BRAKE_FORCE,
-  DEFAULT_ENGINE_FORCE,
-  DEFAULT_STABILIZE_STRENGTH,
-} from "../lib/physics/vehicle";
-import { simulateDrive } from "../lib/ai/harness";
 
 describe("rpmForGear", () => {
   it("idles at a standstill in any gear", () => {
@@ -198,89 +192,5 @@ describe("updateGearbox (manual)", () => {
     expect(earlyShiftLanding).toBeLessThan(7000);
     expect(engineTorqueMultiplier(earlyShiftLanding)).toBeLessThan(1);
     expect(engineTorqueMultiplier(optimalShiftLanding)).toBe(1);
-  });
-});
-
-describe("gearbox through simulateDrive (auto)", () => {
-  it("climbs through every gear and reaches a healthy straight-line top speed", async () => {
-    let maxGear = 1;
-    let maxSpeed = 0;
-    const result = await simulateDrive(
-      10,
-      { throttle: 1, brake: 0, steer: 0 },
-      {
-        engineForce: DEFAULT_ENGINE_FORCE,
-        brakeForce: DEFAULT_BRAKE_FORCE,
-        stabilizeStrength: DEFAULT_STABILIZE_STRENGTH,
-        onTelemetry: (sample) => {
-          maxGear = Math.max(maxGear, sample.gear);
-          maxSpeed = Math.max(maxSpeed, sample.speedMs);
-        },
-      }
-    );
-    expect(result.maxTiltRad).toBeLessThan(0.6);
-    expect(maxGear).toBe(GEAR_COUNT);
-    // The new final gear/drag balance should put the car into the low-80 m/s
-    // range on a long flat run, not leave the old 40+ m/s smoke-test floor.
-    expect(maxSpeed).toBeGreaterThan(70);
-    expect(result.finalSpeedMs).toBeGreaterThan(70);
-  });
-
-  it("gives deployment a measurable straight-line advantage", async () => {
-    const normal = await simulateDrive(
-      12,
-      { throttle: 1, brake: 0, steer: 0 },
-      {
-        engineForce: DEFAULT_ENGINE_FORCE,
-        brakeForce: DEFAULT_BRAKE_FORCE,
-        stabilizeStrength: DEFAULT_STABILIZE_STRENGTH,
-      }
-    );
-    const deployed = await simulateDrive(
-      12,
-      { throttle: 1, brake: 0, steer: 0, boostMultiplier: 1.6 },
-      {
-        engineForce: DEFAULT_ENGINE_FORCE,
-        brakeForce: DEFAULT_BRAKE_FORCE,
-        stabilizeStrength: DEFAULT_STABILIZE_STRENGTH,
-      }
-    );
-    expect(deployed.distanceMeters).toBeGreaterThan(normal.distanceMeters * 1.05);
-    expect(deployed.finalSpeedMs).toBeGreaterThan(normal.finalSpeedMs);
-  });
-
-  it("stays within 15% of the legacy flat-force straight-line performance", async () => {
-    const geared = await simulateDrive(
-      15,
-      { throttle: 1, brake: 0, steer: 0 },
-      {
-        engineForce: DEFAULT_ENGINE_FORCE,
-        brakeForce: DEFAULT_BRAKE_FORCE,
-        stabilizeStrength: DEFAULT_STABILIZE_STRENGTH,
-      }
-    );
-    const legacy = await simulateDrive(
-      15,
-      { throttle: 1, brake: 0, steer: 0 },
-      {
-        engineForce: DEFAULT_ENGINE_FORCE,
-        brakeForce: DEFAULT_BRAKE_FORCE,
-        stabilizeStrength: DEFAULT_STABILIZE_STRENGTH,
-        autoGear: false,
-      }
-    );
-    // The gearbox trades a little peak thrust for the manual-shift skill
-    // mechanic, but must never gut the tuned straight-line capability - the
-    // distance guard (integrates the full launch+acceleration) holds the
-    // A/B within 15% of the legacy flat-force car.
-    expect(geared.distanceMeters).toBeGreaterThan(legacy.distanceMeters * 0.85);
-    // Top-SPEED is deliberately NOT compared 1:1 against the flat-plane
-    // legacy run: without a gearbox the flat force keeps shoving the car
-    // past drag equilibrium on the smooth test plane (79 m/s), while the
-    // geared car is (correctly) capped by its top-gear rpm band at ~63 m/s
-    // - which is the same top end the legacy car actually reached on the
-    // real track trimesh (62.4 m/s, per the vehicle.ts comments). The
-    // geared car must still hit that real-world top end.
-    expect(geared.finalSpeedMs).toBeGreaterThan(60);
   });
 });

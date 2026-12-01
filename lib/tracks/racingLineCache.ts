@@ -1,6 +1,45 @@
 import type { TrackData } from "./types";
-import type { RacingLinePoint, RacingLineProfile } from "./racingLine";
-import { computeRacingLine } from "./racingLine";
+import type { RacingLinePoint, RacingLineProfile, ThrottleZone } from "./racingLine";
+import { getRaceLine } from "../sim/raceLine";
+import { trackGeom } from "../sim/trackProbe";
+
+/** Braking bands for the 2026 car (~5 g peak): m/s^2 of deceleration needed. */
+function zoneFor(decel: number): ThrottleZone {
+  if (decel <= 1.5) return "throttle";
+  if (decel <= 8) return "lift";
+  if (decel <= 24) return "brake-medium";
+  return "brake-hard";
+}
+
+/**
+ * The racing line the cars actually drive (lib/sim/raceLine.ts: minimum
+ * curvature, speed from the car model's grip envelope) in the point format
+ * the overlay, braking boards, safety car and practice programmes read.
+ */
+function linePoints(track: TrackData): RacingLinePoint[] {
+  const line = getRaceLine(track);
+  const g = trackGeom(track);
+  const n = line.n;
+  const out: RacingLinePoint[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const v = line.speed[i];
+    const vNext = line.speed[j];
+    const decel = Math.max(0, (v * v - vNext * vNext) / (2 * line.ds[i]));
+    const zone = zoneFor(decel);
+    out[i] = {
+      position: [line.x[i], g.y[i] + g.bank[i] * line.offset[i], line.z[i]],
+      targetSpeedMs: v,
+      boostedTargetSpeedMs: v,
+      boostEligible: vNext > v,
+      zone,
+      displayTargetSpeedMs: v,
+      displayZone: zone,
+      distanceToNextMeters: line.ds[i],
+    };
+  }
+  return out;
+}
 
 // computeRacingLine is an O(n) two-pass optimization over 1,700-3,000
 // centerline points, and its output depends only on the track geometry and
@@ -31,7 +70,9 @@ export function getRacingLine(
   }
   let line = profiles[profile];
   if (!line) {
-    line = computeRacingLine(track, profile);
+    // One line for every profile: difficulty now lives in how much of the
+    // car's grip each driver uses, not in a different line.
+    line = profiles.default ?? linePoints(track);
     profiles[profile] = line;
   }
   return line;

@@ -18,7 +18,11 @@
  * and the combined-g trace that makes a balance problem visible.
  */
 
-import { ABS_TARGET_SLIP, TC_CUT_SLIP_START, TC_CUT_SLIP_ZERO } from "../physics/slipAssist";
+// Slip-ratio bands for the engineer view: the tyre peaks near +-0.1
+// (lib/sim/carModel.ts peakSlipRatio), so past it is locking or spinning.
+const ABS_TARGET_SLIP = -0.11;
+const TC_CUT_SLIP_START = 0.12;
+const TC_CUT_SLIP_ZERO = 0.4;
 
 /** Sign-aware slip readout for the per-wheel cells ("+0.25" spin / "-0.10" lock). */
 export function formatSlip(slipRatio: number): string {
@@ -228,7 +232,7 @@ export function rpmBarFill(rpm: number, redlineRpm: number): number {
 
 /**
  * Corner-load classifications for the per-wheel slip readout. The mapping is
- * the one the assists already use (TC/ABS thresholds in slipAssist.ts), so the
+ * the one the assists already use (the car model's tyre peak), so the
  * panel colours the very thresholds the traction control and ABS intervene on
  * rather than introducing a third opinion.
  */

@@ -87,7 +87,7 @@ export function quatFromYpr(yaw: number, pitch: number, roll: number): Q4 {
   };
 }
 
-function yawOf(q: Q4, _wake?: boolean): number {
+function yawOf(q: Q4): number {
   return Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
 }
 
@@ -95,6 +95,7 @@ function yawOf(q: Q4, _wake?: boolean): number {
  * A car body in the RigidBody shape the race code already speaks:
  * translation/rotation/linvel/angvel and their setters.
  */
+/* eslint-disable @typescript-eslint/no-unused-vars -- RigidBody-shaped signatures keep the wake flag */
 export class SimBody {
   constructor(
     readonly car: SimCar,

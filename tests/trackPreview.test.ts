@@ -119,7 +119,7 @@ describe("preview helpers", () => {
     expect(formatLapLength(5891)).toBe("5,891 m");
     const monza = TRACKS.find((t) => t.id === "monza")!;
     expect(previewStats(monza)).toEqual({
-      length: "5,795 m",
+      length: "5,775 m",
       corners: "11",
       direction: "Clockwise",
     });

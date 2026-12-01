@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { bankingAt, bankedHeight, stationOf } from "../lib/tracks/banking";
 import { buildRibbonGeometry, buildKerbGeometry, buildEdgeLineGeometry } from "../lib/tracks/mesh";
-import { computeRacingLine } from "../lib/tracks/racingLine";
+import { getRacingLine } from "../lib/tracks/racingLineCache";
 import { TRACKS } from "../lib/tracks/registry";
 import { getTrack } from "../lib/tracks/trackData";
 
@@ -147,7 +147,7 @@ describe("banked geometry", () => {
     };
     // Racing line: each point's y is the banked height at its own lateral
     // offset from the centerline.
-    const line = computeRacingLine(track);
+    const line = getRacingLine(track);
     for (let k = 0; k < 40; k++) {
       const i = Math.floor((k / 40) * n);
       const [x, y, z] = line[i].position;

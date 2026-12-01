@@ -199,11 +199,11 @@ function RaceStartCountdown({
  * Grass runoff, built from the circuit's own elevation profile so it follows
  * the ribbon up and down the lap instead of sitting at a single altitude (see
  * lib/tracks/terrain.ts for why, and for the exact rule) - a plane at one
- * fixed height would be tens of metres wrong at Spa. Wired to the same
- * trimesh collider the harness uses, so the two cannot disagree.
+ * fixed height would be tens of metres wrong at Spa. Visual only: the
+ * simulation reads heights from the track itself (lib/sim/trackProbe.ts).
  */
 function Ground({ track }: { track: TrackData }) {
-  const { positions, indices, geometry } = useMemo(() => {
+  const { geometry } = useMemo(() => {
     const { positions, indices, colors } = buildTerrainGeometry(track);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));

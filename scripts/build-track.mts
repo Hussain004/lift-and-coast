@@ -695,8 +695,8 @@ function refineWithTrace(
     const zs = smoothWrap(pts.map((p) => p.z), 3);
     pts = xs.map((x, k) => ({ x, z: zs[k] }));
   }
-  pts = resampleByArcLength(pts, RESAMPLE_SPACING_METERS);
-  // Rotate so index 0 is the base's start line.
+  // Rotate so index 0 is the base's start line, THEN resample, so the
+  // fractional closing segment lands on the lap wrap like every other build.
   let start = 0;
   let bestD = Infinity;
   for (let k = 0; k < pts.length; k++) {
@@ -707,6 +707,7 @@ function refineWithTrace(
     }
   }
   pts = [...pts.slice(start), ...pts.slice(0, start)];
+  pts = resampleByArcLength(pts, RESAMPLE_SPACING_METERS);
   const width = pts.map((p) => baseWidth[nearestBase(p)]);
   const clamped = off.filter((e, k) => Math.abs(e) >= limit[k] - 1e-6).length;
   console.log(

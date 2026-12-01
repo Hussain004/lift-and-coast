@@ -209,10 +209,15 @@ describe("derived zones (real circuits)", () => {
     miami: 6,
     lasvegas: 6,
     baku: 1,
+    // COTA's esses merge into fewer, longer runs on the trace-refined
+    // centreline (17 on the left against 20 turns).
+    cota: 1,
     // Jeddah is Miami/Las Vegas again but further: 27 numbered corners on a
     // 6.2km street circuit measure 23 kerb runs a side, because the flowing
     // corniche sections between the tight ones do not each earn one.
     jeddah: 4,
+    yasmarina: 1, // trace-refined centreline
+    imola: 1, // trace-refined centreline
   };
 
   it("produces roughly the right number of kerb runs on each side", () => {

@@ -5,8 +5,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import type { SimBody } from "./sim";
 import { buildEdgeLineGeometry, buildKerbGeometry, buildRibbonGeometry, RIBBON_COLOR } from "@/lib/tracks/mesh";
-import { buildStructureGeometry, buildBarrierWallMesh } from "@/lib/tracks/structures";
-import { buildTerrainGeometry } from "@/lib/tracks/terrain";
+import { buildStructureGeometry } from "@/lib/tracks/structures";
 import { buildFlora, type FloraBuild } from "@/lib/tracks/flora";
 import {
   buildRacingLineRibbon,
@@ -289,7 +288,7 @@ export function Track({
   racingLineVisibleRef?: React.RefObject<boolean>;
   difficulty?: AIDifficulty;
 }) {
-  const { positions, indices, geometry, kerbGeometry, edgeLineGeometry } = useMemo(() => {
+  const { geometry, kerbGeometry, edgeLineGeometry } = useMemo(() => {
     const { positions, indices } = buildRibbonGeometry(track);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));

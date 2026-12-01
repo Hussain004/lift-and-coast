@@ -305,11 +305,11 @@ describe("formatSlip", () => {
 describe("wheelSlipStateFor", () => {
   it("classifies the same thresholds the TC and ABS intervene on", () => {
     expect(wheelSlipStateFor(0)).toBe("rolling");
-    expect(wheelSlipStateFor(0.13)).toBe("spin");
+    expect(wheelSlipStateFor(0.12)).toBe("spin");
     expect(wheelSlipStateFor(0.25)).toBe("spin");
     expect(wheelSlipStateFor(0.4)).toBe("spinning");
     expect(wheelSlipStateFor(0.9)).toBe("spinning");
-    expect(wheelSlipStateFor(-0.1)).toBe("lock");
+    expect(wheelSlipStateFor(-0.11)).toBe("lock");
     expect(wheelSlipStateFor(-1)).toBe("lock");
     expect(wheelSlipStateFor(Number.NaN)).toBe("rolling");
   });
