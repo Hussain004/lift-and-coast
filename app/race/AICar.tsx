@@ -14,7 +14,7 @@ import { createWeatherSystem } from "@/lib/physics/weather";
 import type { WeatherHandle } from "@/lib/race/raceOps";
 import { hashDriverCode, type AIDifficulty } from "@/lib/ai/personalities";
 import { createAIDriver, driveAI } from "@/lib/sim/aiDriver";
-import { getRaceLine } from "@/lib/sim/raceLine";
+import { getRaceLine, steerLockScale } from "@/lib/sim/raceLine";
 import { createSimCar, placeCar, renderPose } from "@/lib/sim/world";
 import { speedOf } from "@/lib/sim/carModel";
 import type { NetPoseState } from "./NetSync";
@@ -404,7 +404,10 @@ export function AICar({
       // A guest drives this car from their machine.
       car.input.throttle = guestInput.throttle;
       car.input.brake = guestInput.brake;
-      car.input.steer = guestInput.steer;
+      // The guest uploads steer before its speed-sensitive lock (Car.tsx
+      // applies it on the driver's own machine), so apply it here too.
+      car.input.steer = guestInput.steer * steerLockScale(car.state.vx, car.spec);
+      car.input.deploy = 0.75;
       car.input.autoGear = true;
       car.input.abs = true;
       car.input.tc = true;

@@ -106,7 +106,7 @@ export const F1_2026: CarSpec = {
   launchRpm: 7500,
   idleRpm: 4000,
   brakeTorqueTotal: 26_000,
-  brakeBias: 0.56,
+  brakeBias: 0.6,
   maxSteerRad: 0.36,
   rollingResistance: 0.012,
   diffLock: 0.12,
