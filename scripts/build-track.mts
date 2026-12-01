@@ -611,10 +611,15 @@ function buildTrack(
   // lookups MUST be height-aware wherever both decks are in play (see
   // checkTrackLimits), or cars snap between decks.
   overpasses?: [number, number, number][],
+  // The source polyline runs against the direction of travel (checked
+  // against official telemetry traces - see the TRACKS entry). Reversed
+  // before anything else, so startAtMeters is measured in driving order.
+  reverse?: boolean,
 ): TrackJson {
   const raw = JSON.parse(readFileSync(rawPath, "utf-8"));
   const feature = raw.features[0];
   let rawCoords: [number, number][] = feature.geometry.coordinates;
+  if (reverse) rawCoords = [...rawCoords].reverse();
   if (startAtMeters !== undefined) {
     // Walk to the target arc distance, then rotate so that vertex is first.
     // Distances in meters via the same equirectangular projection the build
@@ -835,6 +840,7 @@ const TRACKS: {
   manualElevationBlendRadiusMeters?: number;
   startAtMeters?: number;
   overpasses?: [number, number, number][];
+  reverse?: boolean;
   // Derive the start line from the TUMFTM centerline (its laps start at
   // s=0 on the line) instead of hand-placing it. Only for tracks whose
   // raw index 0 is not already on the start straight - the shipped five
@@ -1113,6 +1119,12 @@ const TRACKS: {
     name: "Marina Bay Street Circuit",
     widthFile: null,
     elevationFile: "singapore.json",
+    // bacinger's sg-2008 polyline is drawn clockwise; the race runs
+    // anticlockwise (T1 is the left-hander off the pit straight, then the
+    // T1-T2-T3 left-right-left). Confirmed against the official position
+    // trace: every other circuit agrees with it in direction, this one alone
+    // ran backwards. Raw vertex 0 already sits on OSM's start-line node.
+    reverse: true,
   },
   {
     rawPath: `${scriptDir}/../data/tracks/raw/us-2023.geojson`,
@@ -1181,7 +1193,7 @@ const outlines: {
   direction: "clockwise" | "counterclockwise";
   points: [number, number][];
 }[] = [];
-for (const { rawPath, id, name, widthFile, elevationFile, manualWidths, manualElevation, manualElevationBlendRadiusMeters, startAtMeters, autoStart, startOnStraight, overpasses } of TRACKS) {
+for (const { rawPath, id, name, widthFile, elevationFile, manualWidths, manualElevation, manualElevationBlendRadiusMeters, startAtMeters, autoStart, startOnStraight, overpasses, reverse } of TRACKS) {
   const raw = JSON.parse(readFileSync(rawPath, "utf-8"));
   const referenceLength = raw.features[0].properties.length;
   const widthPath = widthFile
@@ -1197,7 +1209,7 @@ for (const { rawPath, id, name, widthFile, elevationFile, manualWidths, manualEl
       : autoStart && widthPath
         ? locateTumftmStart(rawPath, widthPath)
         : undefined);
-  const track = buildTrack(rawPath, id, name, widthPath, elevationPath, manualWidths, manualElevation, manualElevationBlendRadiusMeters, resolvedStart, overpasses);
+  const track = buildTrack(rawPath, id, name, widthPath, elevationPath, manualWidths, manualElevation, manualElevationBlendRadiusMeters, resolvedStart, overpasses, reverse);
   writeFileSync(
     `${scriptDir}/../data/tracks/${id}.json`,
     JSON.stringify(track)
