@@ -3,7 +3,7 @@ import { useEffect, useRef, type RefObject } from "react";
 // it is defined. It lives in ./steering rather than here because it is a
 // property of the car, not of this input path: the landing page's time attack
 // applies the same ramp, and the two must not be able to drift apart.
-import { BRAKE_RAMP_SECONDS, stepSteering } from "./steering";
+import { BRAKE_RAMP_SECONDS, STEER_CENTER_RATE, STEER_RATE, stepSteering } from "./steering";
 import {
   applyAxisDeadzone,
   engaged,
@@ -123,8 +123,6 @@ export interface DriveInput {
   selectReverse: boolean;
 }
 
-const STEER_RATE = 5;
-const STEER_CENTER_RATE = 7;
 /**
  * The keys currently bound to an action.
  *

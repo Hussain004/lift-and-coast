@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier, useBeforePhysicsStep, SimBody, SimController, RIDE_HEIGHT } from "./sim";
-import { lateralCapacity } from "@/lib/sim/raceLine";
+import { steerLockScale } from "@/lib/sim/raceLine";
 import { createSimCar, renderPose } from "@/lib/sim/world";
 import {
   CAR_WHEELS,
@@ -1364,11 +1364,7 @@ export function Car({
     // Speed-sensitive lock (keyboard/pad): never more lock than the fronts can
     // use at this speed, so full left means "as much grip as there is".
     let steer = gatedDriveInput.steer;
-    if (getControlSettings().speedSensitiveSteer) {
-      const v = Math.max(8, Math.abs(sim.state.vx));
-      const useful = (sim.spec.wheelbase * lateralCapacity(v, sim.spec)) / (v * v) + sim.spec.peakSlipAngleRad * 1.25;
-      steer *= Math.min(1, Math.max(0.12, useful / sim.spec.maxSteerRad));
-    }
+    if (getControlSettings().speedSensitiveSteer) steer *= steerLockScale(sim.state.vx, sim.spec);
     simIn.steer = steer;
     simIn.lowDrag = aeroMode.current === "low-drag";
     simIn.deploy = energyStatus.isDeploying || overtakeState.active ? 1 : 0.75;

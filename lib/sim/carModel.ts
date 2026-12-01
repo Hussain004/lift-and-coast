@@ -452,19 +452,6 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
     let torque = 0;
     if (!steered) torque = driveTorque / 2;
     let brakeTorque = brake * spec.brakeTorqueTotal * (steered ? spec.brakeBias : 1 - spec.brakeBias) * 0.5;
-    if (input.abs && brakeTorque > 0) {
-      const lockSlip = (w.omega * R - vLong) / denom;
-      if (Math.abs(vLong) > 3) {
-        const overLong = lockSlip < -kSlip * 1.1 ? Math.min(1, (-lockSlip - kSlip * 1.1) / (kSlip * 1.5)) : 0;
-        // Also release a wheel already sliding sideways (keeps the car steerable).
-        const overComb = w.slip > 1.15 && lockSlip < -kSlip * 0.3 ? Math.min(1, (w.slip - 1.15) / 0.6) : 0;
-        const over = Math.max(overLong, overComb);
-        if (over > 0) {
-          brakeTorque *= 1 - 0.75 * over;
-          s.absActive = true;
-        }
-      }
-    }
     const fxAt = (omega: number): number => {
       const sx = ((omega * R - vLong) / denom) / kSlip;
       const sy = (vLat / denom) / tanA;
@@ -478,6 +465,20 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
     const h = dt / inertia;
     const base = w.omega + h * (torque - R * fx0 + R * kStiff * w.omega);
     const den = 1 + h * R * kStiff;
+    // ABS: cap the pressure so the wheel settles at a target slip ratio
+    // (exact for this implicit step). The target shrinks with the tyre's
+    // lateral slip so a cornering wheel keeps its side grip, and the rears
+    // run below peak so the car stays straight under full pedal.
+    if (input.abs && brakeTorque > 0 && vLong > 3) {
+      const sy = vLat / denom / tanA;
+      const target = (steered ? 0.95 : 0.8) * Math.sqrt(Math.max(0.1, 1 - sy * sy)) * kSlip;
+      const omegaTarget = (vLong - target * denom) / R;
+      const maxTorque = Math.max(0, (base - omegaTarget * den) / h);
+      if (brakeTorque > maxTorque) {
+        brakeTorque = maxTorque;
+        s.absActive = true;
+      }
+    }
     const brakeImpulse = h * brakeTorque;
     if (Math.abs(base) <= brakeImpulse) w.omega = 0;
     else w.omega = (base - Math.sign(base) * brakeImpulse) / den;

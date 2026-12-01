@@ -43,6 +43,18 @@ export function lateralCapacity(v: number, spec: CarSpec = F1_2026, grip = 1): n
   return (2 * peakTyreForce(perWheel, spec) * (1 + spec.rearGripFactor) * grip * LATERAL_EFFICIENCY) / spec.massKg;
 }
 
+/**
+ * Speed-sensitive lock for keyboard/pad steering: the fraction of full lock
+ * the fronts can actually use at this speed (geometric lock for the car's
+ * cornering limit plus a little slip angle), so full left means "as much
+ * grip as there is" rather than a lock that only scrubs the fronts.
+ */
+export function steerLockScale(speed: number, spec: CarSpec = F1_2026): number {
+  const v = Math.max(8, Math.abs(speed));
+  const useful = (spec.wheelbase * lateralCapacity(v, spec)) / (v * v) + spec.peakSlipAngleRad * 1.25;
+  return Math.min(1, Math.max(0.12, useful / spec.maxSteerRad));
+}
+
 function brakeCapacity(v: number, spec: CarSpec, grip: number): number {
   const df = 0.5 * AIR_DENSITY * v * v * spec.clA;
   const perWheel = (spec.massKg * GRAVITY + df) / 4;

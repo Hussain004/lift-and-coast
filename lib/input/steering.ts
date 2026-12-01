@@ -7,6 +7,10 @@
  */
 export const BRAKE_RAMP_SECONDS = 0.1;
 
+/** Keyboard steering: lock gained per second while a key is held, and lost per second on release. */
+export const STEER_RATE = 5;
+export const STEER_CENTER_RATE = 7;
+
 /**
  * Rate-limited steering toward a target lock, with return-to-center when
  * no steering input is held. Keeps keyboard steering from snapping straight
