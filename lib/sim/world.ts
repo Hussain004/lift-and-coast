@@ -27,15 +27,17 @@ export const TICK_HZ = 60;
 export const TICK_SECONDS = 1 / TICK_HZ;
 export const SUBSTEPS = 4;
 
-/** Footprint used for contact: three circles along the car's axis. */
+// Footprint of the drawn car (lib/race/carSculpt.ts: nose 2.84 m ahead of
+// the CG, gearbox/wing 2.40 m behind, 1.92 m wide).
+/** Contact: three circles along the car's axis. */
 const CONTACT_RADIUS = 0.95;
-const CONTACT_OFFSETS = [1.75, 0, -1.65];
+const CONTACT_OFFSETS = [1.89, 0, -1.45];
 /** Car outline corners (forward, left) for the barrier check. */
 const CORNERS: [number, number][] = [
-  [2.75, 0.95],
-  [2.75, -0.95],
-  [-2.35, 0.95],
-  [-2.35, -0.95],
+  [2.84, 0.96],
+  [2.84, -0.96],
+  [-2.4, 0.96],
+  [-2.4, -0.96],
 ];
 const WALL_RESTITUTION = 0.2;
 const WALL_FRICTION = 0.35;

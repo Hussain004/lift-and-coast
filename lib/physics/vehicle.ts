@@ -10,17 +10,23 @@ export interface WheelLayout {
   isDriven: boolean;
 }
 
+// Axle stations of the simulated car (lib/sim/carModel.ts: 3.4 m wheelbase,
+// CG 1.84 m behind the front axle). The body sculpt is stretched to fit them
+// (see bodyZ in lib/race/carSculpt.ts).
+const FRONT_Z = -1.84;
+const REAR_Z = 1.56;
+
 // Forward is -Z. Front wheels (-Z) steer; rear wheels (+Z) are driven.
-// Visual layout of the car meshes: FL, FR, RL, RR.
+// FL, FR, RL, RR, on the simulated axles.
 export const CAR_WHEELS: WheelLayout[] = [
-  { position: [-0.82, -0.35, -1.3], radius: 0.34, isSteering: true, isDriven: false },
-  { position: [0.82, -0.35, -1.3], radius: 0.34, isSteering: true, isDriven: false },
-  { position: [-0.82, -0.35, 1.3], radius: 0.34, isSteering: false, isDriven: true },
-  { position: [0.82, -0.35, 1.3], radius: 0.34, isSteering: false, isDriven: true },
+  { position: [-0.82, -0.35, FRONT_Z], radius: 0.34, isSteering: true, isDriven: false },
+  { position: [0.82, -0.35, FRONT_Z], radius: 0.34, isSteering: true, isDriven: false },
+  { position: [-0.82, -0.35, REAR_Z], radius: 0.34, isSteering: false, isDriven: true },
+  { position: [0.82, -0.35, REAR_Z], radius: 0.34, isSteering: false, isDriven: true },
 ];
 
 /** Half extents of the car body (x, y, z), for mesh fitting. */
-export const CHASSIS_HALF_EXTENTS: [number, number, number] = [0.9, 0.4, 2];
+export const CHASSIS_HALF_EXTENTS: [number, number, number] = [0.96, 0.4, 2.62];
 
 /** The car's mass for code that still wants a single figure (the line tools). */
 export const CHASSIS_MASS = 800;

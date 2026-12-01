@@ -34,7 +34,51 @@ export const HELMET_COLOR = "#f2f2f2";
 export const LIGHT_COLOR = "#ff2a2a";
 
 /** Active-aero flap: pivot (its leading edge) in the car frame, and chord/span. */
-export const FLAP_PIVOT: P3 = [0, 0.52, 1.8];
+/**
+ * The sculpt is modelled with its axles at z = -1.3 / +1.3; the simulated car
+ * has them at -1.84 / +1.56 (3.4 m wheelbase, see lib/physics/vehicle.ts).
+ * bodyZ maps sculpt z to car z: the identity through the cockpit
+ * (-0.6..0.8, so the helmet, steering wheel, mirrors and cameras stay put),
+ * with the nose and the engine cover/gearbox stretched to the real axles.
+ */
+const COCKPIT_FRONT = -0.6;
+const COCKPIT_REAR = 0.8;
+const AXLE = 1.3;
+const NOSE_STRETCH = (1.84 + COCKPIT_FRONT) / (AXLE + COCKPIT_FRONT);
+const TAIL_STRETCH = (1.56 - COCKPIT_REAR) / (AXLE - COCKPIT_REAR);
+/** Local stretch at sculpt z: only the spans between cockpit and axles grow. */
+function stretchAt(z: number): number {
+  if (z < COCKPIT_FRONT && z > -AXLE) return NOSE_STRETCH;
+  if (z > COCKPIT_REAR && z < AXLE) return TAIL_STRETCH;
+  return 1;
+}
+export function bodyZ(z: number): number {
+  if (z < -AXLE) return -1.84 + (z + AXLE);
+  if (z < COCKPIT_FRONT) return COCKPIT_FRONT + (z - COCKPIT_FRONT) * NOSE_STRETCH;
+  if (z > AXLE) return 1.56 + (z - AXLE);
+  if (z > COCKPIT_REAR) return COCKPIT_REAR + (z - COCKPIT_REAR) * TAIL_STRETCH;
+  return z;
+}
+
+/** Applies bodyZ to a car-space geometry (normals by the local stretch's inverse transpose). */
+function stretchBody(g: THREE.BufferGeometry): void {
+  const pos = g.getAttribute("position");
+  const nor = g.getAttribute("normal");
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    const k = stretchAt(z);
+    pos.setZ(i, bodyZ(z));
+    if (nor && k !== 1) {
+      const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i) / k;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      nor.setXYZ(i, nx / l, ny / l, nz / l);
+    }
+  }
+  pos.needsUpdate = true;
+  if (nor) nor.needsUpdate = true;
+}
+
+export const FLAP_PIVOT: P3 = [0, 0.52, bodyZ(1.8)];
 export const FLAP_CHORD = 0.26;
 export const FLAP_SPAN = 1.4;
 
@@ -577,8 +621,8 @@ function carbonParts(frontWing: THREE.BufferGeometry[], rearWing: THREE.BufferGe
 }
 
 /** Where each wing assembly bends when damaged (car space). */
-export const FRONT_WING_PIVOT: P3 = [0, -0.28, -2.0];
-export const REAR_WING_PIVOT: P3 = [0, 0.4, 1.7];
+export const FRONT_WING_PIVOT: P3 = [0, -0.28, bodyZ(-2.0)];
+export const REAR_WING_PIVOT: P3 = [0, 0.4, bodyZ(1.7)];
 
 export interface CarGeometry {
   paint: THREE.BufferGeometry;
@@ -596,8 +640,11 @@ export interface CarGeometry {
 export function buildCarGeometry(livery: string, accent: string): CarGeometry {
   const front: THREE.BufferGeometry[] = [];
   const rear: THREE.BufferGeometry[] = [];
-  const paint = mergeGeometries(paintParts(livery, accent, front, rear), false);
-  const carbon = mergeGeometries(carbonParts(front, rear), false);
+  const paintList = paintParts(livery, accent, front, rear);
+  const carbonList = carbonParts(front, rear);
+  for (const g of [...paintList, ...carbonList, ...front, ...rear]) stretchBody(g);
+  const paint = mergeGeometries(paintList, false);
+  const carbon = mergeGeometries(carbonList, false);
   const frontWing = mergeGeometries(front, false);
   const rearWing = mergeGeometries(rear, false);
   const flap = colorize(normalize(wing(FLAP_CHORD, FLAP_SPAN, [0, 0], 0, 0.1, 0.06)), accent);
@@ -633,6 +680,7 @@ export function buildFarCarGeometry(livery: string, accent: string): THREE.Buffe
         new THREE.Vector3(1, 1, 1)
       )
     );
+    for (const g of [...paint, ...front, ...rear, ...carbon]) stretchBody(g);
     const wheels = CAR_WHEELS.map((w) => {
       const g = buildWheelGeometry(COMPOUND_STRIPE_COLOR.medium, w.isDriven, true);
       g.translate(...(w.position as P3));

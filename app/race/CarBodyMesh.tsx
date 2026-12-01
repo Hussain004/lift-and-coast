@@ -16,6 +16,7 @@ import {
 import {
   COMPOUND_STRIPE_COLOR,
   FLAP_PIVOT,
+  bodyZ,
   FRONT_WING_PIVOT,
   REAR_WING_PIVOT,
   buildCarGeometry,
@@ -95,7 +96,7 @@ function material(finish: Finish, options: { ghost: boolean; studio: boolean; ch
  */
 export const rainLightMaterial = new THREE.MeshBasicMaterial({ color: "#ff1414", toneMapped: false, visible: false });
 const rainLightGeometry = new THREE.BoxGeometry(0.18, 0.1, 0.03);
-const RAIN_LIGHT_POSITION: [number, number, number] = [0, 0.2, 2.06];
+const RAIN_LIGHT_POSITION: [number, number, number] = [0, 0.2, bodyZ(2.06)];
 
 // Race numbers: one small transparent decal texture per number, shared by
 // every car that wears it, laid on the engine cover where the chase camera
@@ -215,7 +216,7 @@ export function CarBodyShell({
         />
       </group>
       {!ghost && raceNumber !== null && numberMaterial(raceNumber) && (
-        <mesh geometry={numberGeometry} material={numberMaterial(raceNumber)!} position={[0, 0.66, 1.2]} />
+        <mesh geometry={numberGeometry} material={numberMaterial(raceNumber)!} position={[0, 0.66, bodyZ(1.2)]} />
       )}
       {!ghost && !studio && (
         <mesh geometry={rainLightGeometry} material={rainLightMaterial} position={RAIN_LIGHT_POSITION} />

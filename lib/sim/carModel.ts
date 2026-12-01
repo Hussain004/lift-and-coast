@@ -393,8 +393,12 @@ export function stepCar(s: CarState, input: CarInput, cond: CarConditions, dt: n
       const k = mgukPower(speed, spec) * Math.max(0, Math.min(1, input.deploy));
       crankTorque = (throttle * (ice + k) * cond.powerScale) / engineOmega;
     } else {
-      // Overrun: engine braking plus some regen, stronger at high rpm.
-      crankTorque = -(25 + 35 * (rpm / spec.redlineRpm));
+      // Overrun: engine braking plus some regen, stronger at high rpm. It
+      // only resists the wheels turning in the gear's direction and fades
+      // out below walking pace, where the clutch opens (anti-stall).
+      const wheelSpeed = rearOmega * R * (s.gear === 0 ? -1 : 1);
+      const engaged = Math.max(0, Math.min(1, (wheelSpeed - 2) / 4));
+      crankTorque = -(25 + 35 * (rpm / spec.redlineRpm)) * engaged;
     }
   }
   if (s.shiftTimer > 0 && throttle > 0.01) crankTorque *= 0.25;

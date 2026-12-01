@@ -35,3 +35,21 @@ describe("2026 car model hits real-world performance targets", () => {
     expect(Math.abs(s.yaw)).toBeLessThan(0.01);
   });
 });
+
+describe("coasting", () => {
+  it("stays put with no input and coasts down without ever rolling backwards", () => {
+    const dt = 1 / 240;
+    const still = createCarState(0, 0, 0, 0);
+    for (let k = 0; k < 240 * 10; k++) stepCar(still, idleInput(), defaultConditions(), dt);
+    expect(Math.abs(still.vx)).toBeLessThan(0.05);
+
+    const coast = createCarState(0, 0, 0, 30);
+    let minV = Infinity;
+    for (let k = 0; k < 240 * 30; k++) {
+      stepCar(coast, idleInput(), defaultConditions(), dt);
+      minV = Math.min(minV, coast.vx);
+    }
+    expect(minV).toBeGreaterThan(-0.05);
+    expect(coast.vx).toBeLessThan(5);
+  });
+});
