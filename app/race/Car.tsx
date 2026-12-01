@@ -3,15 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import {
-  CuboidCollider,
-  RigidBody,
-  useRapier,
-  useBeforePhysicsStep,
-  type RapierRigidBody,
-  type ContactForcePayload,
-} from "@react-three/rapier";
-import type Rapier from "@dimforge/rapier3d-compat";
+import { useRapier, useBeforePhysicsStep, SimBody, SimController, RIDE_HEIGHT } from "./sim";
+import { lateralCapacity } from "@/lib/sim/raceLine";
+import { createSimCar, renderPose } from "@/lib/sim/world";
 import {
   ANGULAR_DAMPING,
   CAR_WHEELS,
@@ -295,7 +289,7 @@ export function Car({
    * to the neutral setup, so any other embed of <Car> is unchanged.
    */
   carSetup?: CarSetup;
-  chassisRef: React.RefObject<RapierRigidBody | null>;
+  chassisRef: React.RefObject<SimBody | null>;
   /**
    * A ref to the car body group itself, not the physics body - see its usage
    * site in Scene.tsx for why the chase camera needs this instead of
@@ -452,9 +446,7 @@ export function Car({
     () => gridSlot(track, (playerGridSpot ?? 1) - 1),
     [track, playerGridSpot]
   );
-  const controllerRef = useRef<Rapier.DynamicRayCastVehicleController | null>(
-    null
-  );
+  const controllerRef = useRef<SimController | null>(null);
   const steerRefs = useRef<(THREE.Group | null)[]>([]);
   const spinRefs = useRef<(THREE.Group | null)[]>([]);
   const steeringWheelRef = useRef<THREE.Group | null>(null);
@@ -479,7 +471,7 @@ export function Car({
   // Rear-wing flap pivot (see app/race/F1CarBody.tsx) - rotated open in
   // low-drag mode, like the real active-aero flap.
   const flapRef = useRef<THREE.Group | null>(null);
-  const { world, rapier } = useRapier();
+  const { world } = useRapier();
   const { update, input, aeroMode, cameraMode, tireCompound, tractionControlEnabled, absEnabled, racingLineVisible, autoGear, gamepadConnected } =
     useDriveInput(cameraModeRef, racingLineVisibleRef, touchInputRef);
   // Plan section 5 depth feature 4 (manual gears): one persistent gearbox
@@ -491,6 +483,7 @@ export function Car({
   // the AI keeps the exact gearing every stability gate was measured with.
   const gearboxRef = useRef(createGearboxState(true, setupFinalDrive));
   const shiftSerialRef = useRef(0);
+  const chassisGroupRef = useRef<THREE.Group>(null);
   const lapTimerRef = useRef(
     createLapTimer({
       startPos,
@@ -898,123 +891,23 @@ export function Car({
     new THREE.Quaternion().setFromEuler(new THREE.Euler(0, gridSpot.headingRad, 0))
   );
 
+  // The car in the simulation world (lib/sim): created on mount at the grid
+  // slot, removed on unmount. chassisRef exposes it to the rest of the race
+  // through the RigidBody-shaped SimBody adapter.
   useEffect(() => {
-    const body = chassisRef.current;
-    if (!body) return;
-    const controller = createCarController(rapier, world, body);
-    controllerRef.current = controller;
+    const car = createSimCar(0, gridSpot.x, gridSpot.z, gridSpot.headingRad);
+    world.add(car);
+    const body = new SimBody(car, world);
+    chassisRef.current = body;
+    controllerRef.current = new SimController(car);
     return () => {
-      world.removeVehicleController(controller);
+      world.remove(car);
+      if (chassisRef.current === body) chassisRef.current = null;
       controllerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rapier, world]);
-
-  // Diagnostic hook, kept deliberately: runs a batch of physics steps
-  // synchronously against the real mounted world/controller/chassis,
-  // bypassing the render loop entirely. In the Claude Code browser
-  // automation used to build this, requestAnimationFrame and
-  // ResizeObserver never fire, so this - plus dispatching a plain
-  // `resize` event on window once to unstick react-use-measure's initial
-  // container measurement, which is what the Canvas mount itself is
-  // gated on - is the only way to mount the scene and then inspect the
-  // live game's actual physics state from there. This is how the wheel
-  // mesh auto-collider bug below was actually found: the headless Node
-  // harness has no meshes at all and could never have seen it.
-  useEffect(() => {
-    function handleDebugDrive(event: Event) {
-      const controller = controllerRef.current;
-      const body = chassisRef.current;
-      const output = document.getElementById("__debug-output");
-      if (!controller || !body) {
-        if (output) {
-          output.textContent = JSON.stringify({
-            error: "controller or body not ready",
-            hasController: !!controller,
-            hasBody: !!body,
-          });
-        }
-        return;
-      }
-      if (output) output.textContent = "RUNNING";
-      const detail = (event as CustomEvent).detail as {
-        seconds: number;
-        throttle: number;
-        brake: number;
-        steer: number;
-        sampleEvery?: number;
-      };
-      const timestep = world.timestep;
-      const steps = Math.round(detail.seconds / timestep);
-      const sampleEvery = detail.sampleEvery ?? 30;
-      const worldUp = new THREE.Vector3(0, 1, 0);
-      let maxTilt = 0;
-      const samples: Array<{
-        t: number;
-        tilt: number;
-        roll: number;
-        pitch: number;
-        y: number;
-        speed: number;
-      }> = [];
-
-      for (let i = 0; i < steps; i++) {
-        // Diagnostic drive uses the auto gearbox (fixed-input thrust probe),
-        // never the player's live manual selection.
-        gearboxRef.current.auto = true;
-        applyCarControls(
-          controller,
-          { throttle: detail.throttle, brake: detail.brake, steer: detail.steer },
-          DEFAULT_ENGINE_FORCE,
-          1,
-          DEFAULT_BRAKE_FORCE,
-          controller.currentVehicleSpeed(),
-          true,
-          { state: gearboxRef.current, shiftUp: false, shiftDown: false }
-        );
-        applyLoadSensitiveFriction(controller, aeroMode.current);
-        controller.updateVehicle(timestep);
-
-        applyVehicleStabilityTorques(body, DEFAULT_STABILIZE_STRENGTH, timestep);
-        const downforceN = computeDownforceN(
-          controller.currentVehicleSpeed(),
-          aeroMode.current,
-          setupDown
-        );
-        body.applyImpulse({ x: 0, y: -downforceN * timestep, z: 0 }, true);
-        applyDragImpulse(body, aeroMode.current, timestep, setupDrag);
-
-        world.step();
-
-        const r = body.rotation();
-        const quat = new THREE.Quaternion(r.x, r.y, r.z, r.w);
-        const bodyUp = new THREE.Vector3(0, 1, 0).applyQuaternion(quat);
-        const tilt = bodyUp.angleTo(worldUp);
-        if (tilt > maxTilt) maxTilt = tilt;
-
-        if (i % sampleEvery === 0) {
-          const bodyRight = new THREE.Vector3(1, 0, 0).applyQuaternion(quat);
-          const bodyForward = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
-          samples.push({
-            t: Number((i * timestep).toFixed(2)),
-            tilt: Number(tilt.toFixed(4)),
-            roll: Number(Math.asin(Math.max(-1, Math.min(1, bodyRight.y))).toFixed(4)),
-            pitch: Number(Math.asin(Math.max(-1, Math.min(1, -bodyForward.y))).toFixed(4)),
-            y: Number(body.translation().y.toFixed(4)),
-            speed: Number(controller.currentVehicleSpeed().toFixed(2)),
-          });
-        }
-      }
-
-      if (output) {
-        output.textContent = JSON.stringify({ bodyMass: body.mass(), maxTilt, samples });
-      }
-    }
-
-    window.addEventListener("debug-drive-request", handleDebugDrive);
-    return () => window.removeEventListener("debug-drive-request", handleDebugDrive);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [world]);
+
 
   function toggleReplay() {
     // Online the other cars belong to other people's machines, so there is
@@ -1480,44 +1373,39 @@ export function Car({
     // Sync the gearbox's assist mode to the live toggle (useDriveInput
     // owns the G key, Car.tsx owns the gear state) before the drive model
     // and HUD both read it this tick.
+    // ---- Drive the simulated car (lib/sim/carModel.ts). Everything above
+    // shapes the driver's request; the car model decides what happens.
+    const sim = body.car;
+    const simIn = sim.input;
     gearboxRef.current.auto = autoGear.current;
-    const gearBeforeControls = gearboxRef.current.gear;
-    // IMPROVEMENTS.md A2/A3-lite: per-wheel slip estimate for this tick,
-    // fed to the player's TC/ABS via the applyCarControls bundle below.
-    slipTrackerRef.current.update(controller, controller.currentVehicleSpeed(), world.timestep);
-    applyCarControls(
-      controller,
-      gatedDriveInput,
-      DEFAULT_ENGINE_FORCE,
-      energyStatus.engineForceMultiplier * strategyState.engineMultiplier * strategyState.paceMultiplier * (overtakeState.active ? OVERTAKE_BOOST_MULTIPLIER : 1),
-      DEFAULT_BRAKE_FORCE,
-      controller.currentVehicleSpeed(),
-      tractionControlEnabled.current,
-      {
-        state: gearboxRef.current,
-        shiftUp: gatedDriveInput.shiftUp,
-        shiftDown: gatedDriveInput.shiftDown,
-        selectReverse: gatedDriveInput.selectReverse,
-      },
-      // IMPROVEMENTS.md A4: open-diff ceiling on the driven axle, and the
-      // engine braking A7. The diagnostic thrust probe above deliberately
-      // leaves both off.
-      true,
-      true,
-      // IMPROVEMENTS.md A2/A3-lite: per-wheel assist modulation from this
-      // tick's slip estimate. absEnabled/tractionControlEnabled are the
-      // player's existing assist toggles (Driving Aids preset), now driving
-      // real systems instead of just the ramp/HUD flags.
-      {
-        tracker: slipTrackerRef.current,
-        absEnabled: absEnabled.current,
-        tractionEnabled: tractionControlEnabled.current,
-      },
-      // B4: wheel-driver option for fixed full lock at any speed.
-      getControlSettings().speedSensitiveSteer
-    );
-    // Every shift, up or down, so the audio can voice the blip as well as the cut.
-    if (gearboxRef.current.gear !== gearBeforeControls) shiftSerialRef.current += 1;
+    const gearBeforeControls = sim.state.gear;
+    simIn.throttle = gatedDriveInput.throttle;
+    simIn.brake = gatedDriveInput.brake;
+    // Speed-sensitive lock (keyboard/pad): never more lock than the fronts can
+    // use at this speed, so full left means "as much grip as there is".
+    let steer = gatedDriveInput.steer;
+    if (getControlSettings().speedSensitiveSteer) {
+      const v = Math.max(8, Math.abs(sim.state.vx));
+      const useful = (sim.spec.wheelbase * lateralCapacity(v, sim.spec)) / (v * v) + sim.spec.peakSlipAngleRad * 1.25;
+      steer *= Math.min(1, Math.max(0.12, useful / sim.spec.maxSteerRad));
+    }
+    simIn.steer = steer;
+    simIn.lowDrag = aeroMode.current === "low-drag";
+    simIn.deploy = energyStatus.isDeploying || overtakeState.active ? 1 : 0.75;
+    simIn.abs = absEnabled.current;
+    simIn.tc = tractionControlEnabled.current;
+    simIn.autoGear = autoGear.current;
+    simIn.shiftUp = gatedDriveInput.shiftUp;
+    simIn.shiftDown = gatedDriveInput.shiftDown;
+    // Reverse: a recovery gear toggled at a crawl; a shift-up also leaves it.
+    if (gatedDriveInput.selectReverse && Math.abs(sim.state.vx) < 2.5) {
+      sim.state.gear = sim.state.gear === 0 ? 1 : 0;
+    } else if (sim.state.gear === 0 && gatedDriveInput.shiftUp && sim.state.vx > -2.5) {
+      sim.state.gear = 1;
+      simIn.shiftUp = false;
+    }
+    gearboxRef.current.gear = sim.state.gear;
+    if (sim.state.gear !== gearBeforeControls) shiftSerialRef.current += 1;
 
     // The strategy system owns compound life now; keyboard tire selection is
     // still a quick practice-mode fitting shortcut, while a race pit request
@@ -1526,157 +1414,95 @@ export function Car({
       strategyRef.current.setCompound(tireCompound.current);
     }
     const compoundGripMultiplier = strategyState.compoundGripMultiplier;
-    // Wet-track grip for the fitted compound (slicks: the weather's own curve).
     const weatherGrip = weatherGripForCompound(strategyState.compound, weatherState);
-    // Tyre pressure (the player's setup slider), resolved against the LIVE
-    // carcass temperature so the grip it buys is paid out over the stint
-    // rather than granted at the start line. At the neutral pressure this is
-    // exactly 1 at every temperature, so a player who never touches the slider
-    // drives the validated car. Reuses the strategy system's own temperature
-    // so it agrees with the HUD tyre-temperature readout.
     const pressureGrip = tyrePressureGripScale(
       setupPressure,
       computeTireWarmth(strategyState.tireTemperatureC)
     );
-    // Per-wheel surfaces (plan section 4 point 7 / section 5 depth feature 6),
-    // replacing the old single chassis-center distanceFromEdgeMeters
-    // approximation: each wheel is classified separately, so clipping an apex
-    // kerb or dropping one wheel into a gravel trap acts on that wheel rather
-    // than being averaged across the whole car. Two wheels off is a very
-    // different car from four, which is the skill this exists to create.
-    const wheelSurfaces = sampleWheelSurfaces(track, wheelGroundPositions(body));
-    kerbContactRef.current = wheelSurfaces.kerbContactFraction;
-    wheelGripsRef.current = wheelSurfaces.grips;
-    applyKerbRideHeights(controller, wheelSurfaces.rideHeights);
-    applyLoadSensitiveFriction(
-      controller,
-      aeroMode.current,
-      compoundGripMultiplier * weatherGrip * pressureGrip,
-      wheelSurfaces.grips,
-      damageGripsRef.current
-    );
+    sim.gripScale = compoundGripMultiplier * weatherGrip * pressureGrip;
+    for (let w = 0; w < 4; w++) sim.wheelGrip[w] = damageGripsRef.current[w] ?? 1;
+    sim.downforceScale = setupDown * damageDownforceRef.current;
+    sim.dragScale = weatherState.dragMultiplier * setupDrag;
+    sim.powerScale = strategyState.engineMultiplier;
+    // Surfaces under the wheels as of the last step (the world re-samples
+    // them every substep for the physics itself).
+    let kerbs = 0;
+    const grips = [1, 1, 1, 1];
+    for (let w = 0; w < 4; w++) {
+      const surf = sim.surfaces[w];
+      grips[w] = surf ? surf.gripMultiplier : 1;
+      if (surf?.surface === "kerb") kerbs++;
+    }
+    wheelGripsRef.current = grips;
+    kerbContactRef.current = kerbs / 4;
 
-    // Live telemetry for the engineer overlay (see lib/race/telemetry.ts).
-    // Written into a ref the panel reads on its own rAF, never into React
-    // state - this runs every physics step and a setState here would
-    // re-render the whole HUD at 60Hz. Skipped entirely when the overlay is
-    // closed, so a session that never opens it pays nothing.
     if (telemetryRef) {
-      // Guard on the REF being provided, not on `.current` being truthy. The
-      // ref is created empty and mutated in place (no per-frame allocation),
-      // so the first write has to create the object - guarding on `.current`
-      // meant nothing ever assigned it, the block never ran, and every
-      // readout stayed blank for the whole session.
       const telemetryTarget = (telemetryRef.current ??= emptyTelemetrySample());
-      const rotation = body.rotation();
-      const yawNow = yawFromQuaternion(rotation.x, rotation.y, rotation.z, rotation.w);
-      const linvelNow = body.linvel();
-      const angvelNow = body.angvel();
-      const speedNow = controller.currentVehicleSpeed();
-      const effectiveGrip =
-        compoundGripMultiplier * weatherGrip * pressureGrip * damageGripMultiplierRef.current;
-
-      // CAR_WHEELS order is front-left, front-right, rear-left, rear-right,
-      // which is exactly WHEEL_ORDER's order.
-      const slipRatios = slipTrackerRef.current.snapshot().perWheel;
+      const st = sim.state;
       const corners = WHEEL_ORDER.map((corner, index) => {
-        const loadN = controller.wheelSuspensionForce(index);
-        const load = Number.isFinite(loadN) ? (loadN as number) : 0;
-        const grip = wheelSurfaces.grips[index] * effectiveGrip;
+        const wheel = st.wheels[index];
         return [
           corner,
           {
-            loadN: load,
-            grip: Number.isFinite(grip) ? Math.max(0, grip) : 0,
-            // Rapier collapses the suspension force when a corner is airborne,
-            // which is exactly the "not touching" signal the panel wants. A
-            // quarter of static is well clear of any load a planted wheel
-            // carries at rest, so this cannot flicker.
-            inContact: load > STATIC_WHEEL_LOAD_N * 0.25,
+            loadN: wheel.loadN,
+            grip: Math.max(0, (wheelGripsRef.current[index] ?? 1) * sim.gripScale * (damageGripsRef.current[index] ?? 1)),
+            inContact: wheel.loadN > 50,
             temperatureC: strategyStateRef.current.tireTemperatureC,
-            slipRatio: slipRatios[index],
+            slipRatio: wheel.slipRatio,
           },
         ] as const;
       });
       const wheels = Object.fromEntries(corners) as TelemetrySample["wheels"];
       let totalLoadN = 0;
       for (const corner of WHEEL_ORDER) totalLoadN += wheels[corner].loadN;
-
       telemetryTarget.wheels = wheels;
       telemetryTarget.totalLoadN = totalLoadN;
-      // Lateral g from the centripetal term (speed x yaw rate) rather than by
-      // differentiating velocity: the frame-to-frame derivative of a raycast
-      // vehicle's velocity is far too noisy for a live readout, and this is
-      // smooth, cheap and the right magnitude.
-      const yawRateRadS = angvelNow.y;
-      telemetryTarget.lateralG = (Math.abs(speedNow * yawRateRadS)) / 9.81;
-      telemetryTarget.longitudinalG =
-        (driveInput.throttle * driveInput.throttle * DEFAULT_ENGINE_FORCE -
-          driveInput.brake * driveInput.brake * DEFAULT_BRAKE_FORCE) /
-        (CHASSIS_MASS * 9.81);
-      telemetryTarget.yawRateDegS = (yawRateRadS * 180) / Math.PI;
-      telemetryTarget.slipAngleDeg = slipAngleDeg(yawNow, linvelNow.x, linvelNow.z);
-      telemetryTarget.rpm = rpmForGear(
-        gearboxSpeedMs(gearboxRef.current, speedNow),
-        gearboxRef.current.gear,
-        gearboxRef.current.finalDriveScale
-      );
-      telemetryTarget.redlineRpm = REDLINE_RPM;
+      telemetryTarget.lateralG = Math.abs(st.ay) / 9.81;
+      telemetryTarget.longitudinalG = st.ax / 9.81;
+      telemetryTarget.yawRateDegS = (st.yawRate * 180) / Math.PI;
+      telemetryTarget.slipAngleDeg = (Math.atan2(st.vy, Math.max(1, Math.abs(st.vx))) * 180) / Math.PI;
+      telemetryTarget.rpm = st.rpm;
+      telemetryTarget.redlineRpm = sim.spec.redlineRpm;
     }
 
-    controller.updateVehicle(world.timestep);
-    // A9: integrate this tick's braking energy into the brake model, reading
-    // the per-wheel impulses post-solve (ABS modulating them included), so
-    // front and rear axles heat from their own share of the stop rather than
-    // an input-only approximation. The model's effectiveness is consumed a
-    // tick ahead of time by the applyCarControls bundle above.
+    // Brake temperatures from last tick's per-wheel braking forces.
     {
-      const impulses: [number, number, number, number] = [
-        controller.wheelForwardImpulse(0) ?? 0,
-        controller.wheelForwardImpulse(1) ?? 0,
-        controller.wheelForwardImpulse(2) ?? 0,
-        controller.wheelForwardImpulse(3) ?? 0,
-      ];
+      const st = sim.state;
+      const impulses: [number, number, number, number] = [0, 0, 0, 0];
+      const slips: [number, number, number, number] = [0, 0, 0, 0];
+      for (let w = 0; w < 4; w++) {
+        impulses[w] = Math.max(0, -st.wheels[w].fx) * world.timestep * (gatedDriveInput.brake > 0 ? 1 : 0);
+        slips[w] = st.wheels[w].slipRatio;
+      }
       brakeModelRef.current.update({
         brakeImpulsePerWheel: impulses,
-        slipRatioPerWheel: slipTrackerRef.current.snapshot().perWheel,
+        slipRatioPerWheel: slips,
         brake01: gatedDriveInput.brake,
-        forwardSpeedMs: controller.currentVehicleSpeed(),
+        forwardSpeedMs: st.vx,
         ambientC: weatherState.airTemperatureC,
         dt: world.timestep,
       });
     }
 
-    applyVehicleStabilityTorques(body, DEFAULT_STABILIZE_STRENGTH, world.timestep);
-    const downforceN =
-      computeDownforceN(controller.currentVehicleSpeed(), aeroMode.current, setupDown) * damageDownforceRef.current;
-    body.applyImpulse({ x: 0, y: -downforceN * world.timestep, z: 0 }, true);
-    // Slipstream (see towDragScale): tucked in behind a rival, less drag.
-    const towPos = body.translation();
-    const towVel = body.linvel();
-    const towRot = body.rotation();
-    const towTraffic = trafficRef?.current;
-    const towDrag = towTraffic
-      ? towDragScale(
-          {
-            x: towPos.x,
-            z: towPos.z,
-            yawRad: yawFromQuaternion(towRot.x, towRot.y, towRot.z, towRot.w),
-            speedMs: Math.hypot(towVel.x, towVel.z),
-          },
-          Object.entries(towTraffic).flatMap(([key, at]) => (key === trafficKey ? [] : [at]))
-        )
-      : 1;
-    applyDragImpulse(
-      body,
-      aeroMode.current,
-      world.timestep,
-      towDrag * weatherState.dragMultiplier * setupDrag
-    );
-    // Grass/gravel drag (plan section 4 point 7), on top of the aero drag
-    // above - a wide moment costs time, and a gravel trap takes the car off
-    // the driver's hands entirely rather than merely slowing it.
-    applySurfaceDragImpulse(body, wheelSurfaces.meanDragCoefficient, world.timestep);
+    // Contact damage and the audio thump, from the world's contact impulses.
+    if (sim.impactImpulse > 0) {
+      // Impulse over a ~80 ms contact: a rub stays below the damage threshold,
+      // a 2 m/s thump crosses it, a real hit can puncture.
+      const forceN = sim.impactImpulse * 12;
+      const zone = classifyHit({ forward: sim.impactLocal.forward, right: -sim.impactLocal.left, up: 0 });
+      if (applyComponentDamage(damageRef.current, zone, forceN, damageModeRef.current, hitCountRef.current++)) {
+        setDamage(damageRef.current);
+      }
+      if (audioRef) {
+        const strength = impactGain01(forceN);
+        const replayRec = raceReplayRef?.current;
+        if (replayRec && strength > 0.35 && raceClockRef.current - lastContactEventRef.current > 4) {
+          lastContactEventRef.current = raceClockRef.current;
+          replayRec.recorder.addEvent({ t: raceClockRef.current, kind: "contact", car: 0, label: "CONTACT" });
+        }
+        if (strength > 0) audioRef.current.impact = { strength01: strength, atMs: performance.now() };
+      }
+    }
 
     const replaySample = snapshotOf(body);
     rewindBufferRef.current.push({
@@ -1988,6 +1814,14 @@ export function Car({
     // faces cull away and the nose, halo, cockpit rim and far bodywork read
     // as the car's own structure around the wheel instead of a floating
     // wheel in a void.
+    // Pose the car's meshes from the simulation, interpolated between ticks.
+    const posed = chassisRef.current;
+    const group = chassisGroupRef.current;
+    if (posed && group) {
+      const pose = renderPose(posed.car, world.alpha);
+      group.position.set(pose.x, pose.y + RIDE_HEIGHT, pose.z);
+      group.rotation.set(posed.car.pitch, pose.yaw, posed.car.roll, "YXZ");
+    }
     const interiorCamera = cameraMode.current === "cockpit";
     if (visualRef?.current) {
       visualRef.current.visible = !interiorCamera;
@@ -2626,55 +2460,7 @@ export function Car({
           ghost
         />
       </group>
-      <RigidBody
-        ref={chassisRef}
-        colliders={false}
-        position={[gridSpot.x, gridSpot.y, gridSpot.z]}
-        rotation={[0, gridSpot.headingRad, 0]}
-        linearDamping={LINEAR_DAMPING}
-        angularDamping={ANGULAR_DAMPING}
-        canSleep={false}
-        onContactForce={(payload: ContactForcePayload) => {
-          const chassis = chassisRef.current;
-          if (chassis) {
-            const rot = chassis.rotation();
-            const yawNow = yawFromQuaternion(rot.x, rot.y, rot.z, rot.w);
-            const fx = -Math.sin(yawNow);
-            const fz = -Math.cos(yawNow);
-            const d = payload.maxForceDirection;
-            const zone = classifyHit({ forward: d.x * fx + d.z * fz, right: d.x * fz - d.z * fx, up: d.y });
-            if (applyComponentDamage(damageRef.current, zone, payload.totalForceMagnitude, damageModeRef.current, hitCountRef.current++)) {
-              setDamage(damageRef.current);
-            }
-          }
-          // Thump for the race audio rig (see app/race/RaceAudioRig.tsx) -
-          // same force scale as the damage model, so only chassis-scale hits
-          // speak.
-          if (audioRef) {
-            const strength = impactGain01(payload.totalForceMagnitude);
-            const replayRec = raceReplayRef?.current;
-            if (replayRec && strength > 0.35 && raceClockRef.current - lastContactEventRef.current > 4) {
-              lastContactEventRef.current = raceClockRef.current;
-              replayRec.recorder.addEvent({ t: raceClockRef.current, kind: "contact", car: 0, label: "CONTACT" });
-            }
-            if (strength > 0) {
-              audioRef.current.impact = { strength01: strength, atMs: performance.now() };
-            }
-          }
-        }}
-      >
-        {/*
-          colliders={false} + one explicit collider is deliberate: the
-          default auto-collider generation ("cuboid") walks every visible
-          mesh under this RigidBody and gives EACH one its own bounding-box
-          collider - including the 4 wheel cylinder meshes below, which were
-          silently getting solid, chassis-fixed collision boxes sitting right
-          where the ground is, fighting the raycast suspension on every wheel.
-          That was the real cause of the violent launching/flipping reported
-          during play - a headless harness with no meshes at all could never
-          have caught it. Only the chassis body should ever be solid.
-        */}
-        <CuboidCollider args={CHASSIS_HALF_EXTENTS} mass={CHASSIS_MASS} />
+      <group ref={chassisGroupRef} position={[gridSpot.x, gridSpot.y, gridSpot.z]} rotation={[0, gridSpot.headingRad, 0]}>
         <group ref={visualRef}>
           <F1CarBody
             bodyColor={bodyColor}
@@ -2689,7 +2475,7 @@ export function Car({
         </group>
         <SteeringWheel wheelRef={steeringWheelRef} />
         <HelmetCockpit interiorRef={helmetCockpitRef} />
-      </RigidBody>
+      </group>
     </>
   );
 }

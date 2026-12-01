@@ -44,7 +44,10 @@ export const CAR_WHEELS: WheelLayout[] = [
  * controller each step is not free. Shared by Car.tsx, AICar.tsx and the
  * headless harness so all three classify the same four points.
  */
-export function wheelGroundPositions(body: RigidBody): { x: number; z: number }[] {
+export function wheelGroundPositions(body: {
+  translation(): { x: number; y: number; z: number };
+  rotation(): { x: number; y: number; z: number; w: number };
+}): { x: number; z: number }[] {
   const t = body.translation();
   const r = body.rotation();
   const rotation = new Quaternion(r.x, r.y, r.z, r.w);

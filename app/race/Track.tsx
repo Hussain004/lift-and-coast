@@ -3,7 +3,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { RigidBody, TrimeshCollider, type RapierRigidBody } from "@react-three/rapier";
+import type { SimBody } from "./sim";
 import { buildEdgeLineGeometry, buildKerbGeometry, buildRibbonGeometry, RIBBON_COLOR } from "@/lib/tracks/mesh";
 import { buildStructureGeometry, buildBarrierWallMesh } from "@/lib/tracks/structures";
 import { buildTerrainGeometry } from "@/lib/tracks/terrain";
@@ -100,7 +100,7 @@ function RacingLine({
   difficulty = "pro",
 }: {
   track: TrackData;
-  chassisRef?: React.RefObject<RapierRigidBody | null>;
+  chassisRef?: React.RefObject<SimBody | null>;
   difficulty?: AIDifficulty;
   /** Toggled by useDriveInput's own "L" key - see its own comment. */
   racingLineVisibleRef?: React.RefObject<boolean>;
@@ -285,7 +285,7 @@ export function Track({
   difficulty = "pro",
 }: {
   track: TrackData;
-  chassisRef?: React.RefObject<RapierRigidBody | null>;
+  chassisRef?: React.RefObject<SimBody | null>;
   racingLineVisibleRef?: React.RefObject<boolean>;
   difficulty?: AIDifficulty;
 }) {
@@ -327,13 +327,9 @@ export function Track({
 
   return (
     <>
-      <RigidBody type="fixed" colliders={false} friction={1.3}>
-        <TrimeshCollider args={[positions, indices]} />
-        <mesh geometry={geometry} receiveShadow>
-          <SurfaceMaterial color={RIBBON_COLOR} map={asphaltTexture()} />
-        </mesh>
-      </RigidBody>
-      <BarrierWalls track={track} />
+      <mesh geometry={geometry} receiveShadow>
+        <SurfaceMaterial color={RIBBON_COLOR} map={asphaltTexture()} />
+      </mesh>
       <Structures track={track} />
       <BrakingBoards track={track} />
       <PitLane track={track} />
@@ -359,28 +355,6 @@ export function Track({
   );
 }
 
-/**
- * The barrier line as physics. The grandstand/building massing below stays
- * visual-only, but the wall a car actually runs into has to be solid: one
- * static trimesh, built from the same per-track profile (setback, style,
- * thickness) as the visible barrier, so the wall you see is the wall you hit.
- *
- * Friction is low and restitution zero on purpose. A barrier should scrub
- * speed and deflect, not launch the car back onto the circuit - a
- * springy wall reads as a trampoline, which is not what armco does.
- */
-function BarrierWalls({ track }: { track: TrackData }) {
-  const mesh = useMemo(
-    () => buildBarrierWallMesh(track, buildTerrainGeometry(track)),
-    [track]
-  );
-  if (mesh.positions.length === 0) return null;
-  return (
-    <RigidBody type="fixed" colliders={false}>
-      <TrimeshCollider args={[mesh.positions, mesh.indices]} friction={0.4} restitution={0} />
-    </RigidBody>
-  );
-}
 
 /**
  * Trackside massing (plan section 4, circuit detail): pit buildings,

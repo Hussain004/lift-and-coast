@@ -75,6 +75,10 @@ export interface SimCar {
   /** Unwrapped distance along the lap, metres (laps * length + station). */
   distance: number;
   lastStation: number;
+  /** Pose at the start of the current tick, for render interpolation. */
+  prev: { x: number; z: number; yaw: number; y: number };
+  /** Extra mass (fuel), kg, on top of the spec's base. */
+  baseMassKg: number;
 }
 
 export function createSimCar(id: number, x: number, z: number, yaw: number, spec: CarSpec = F1_2026): SimCar {
@@ -103,6 +107,8 @@ export function createSimCar(id: number, x: number, z: number, yaw: number, spec
     ghost: false,
     distance: 0,
     lastStation: -1,
+    prev: { x, z, yaw, y: 0 },
+    baseMassKg: spec.massKg,
   };
 }
 
@@ -117,6 +123,8 @@ export class SimWorld {
   private accumulator = 0;
   paused = false;
   readonly timestep = TICK_SECONDS;
+  /** Fraction of a tick elapsed since the last one (render interpolation). */
+  alpha = 0;
 
   constructor(track: TrackData) {
     this.track = track;
@@ -158,11 +166,18 @@ export class SimWorld {
       ticks++;
     }
     if (ticks === 8) this.accumulator = 0;
+    this.alpha = this.accumulator / TICK_SECONDS;
     return ticks;
   }
 
   /** One control tick plus its physics substeps. */
   tick(): void {
+    for (const car of this.cars) {
+      car.prev.x = car.state.x;
+      car.prev.z = car.state.z;
+      car.prev.yaw = car.state.yaw;
+      car.prev.y = car.y;
+    }
     for (const fn of this.beforeTick) fn(TICK_SECONDS);
     this.updateAir();
     const h = TICK_SECONDS / SUBSTEPS;
@@ -502,4 +517,24 @@ export function placeCar(world: SimWorld, car: SimCar, x: number, z: number, yaw
   car.probe.i = -1;
   car.lastStation = -1;
   world.settle(car);
+  car.prev.x = x;
+  car.prev.z = z;
+  car.prev.yaw = yaw;
+  car.prev.y = car.y;
+}
+
+/** Interpolated render pose between the last two ticks. */
+export function renderPose(car: SimCar, alpha: number): { x: number; y: number; z: number; yaw: number } {
+  let dy = car.state.yaw - car.prev.yaw;
+  if (dy > Math.PI) dy -= 2 * Math.PI;
+  else if (dy < -Math.PI) dy += 2 * Math.PI;
+  // A teleport (reset, rewind) should not smear across the gap.
+  const jump = Math.abs(car.state.x - car.prev.x) + Math.abs(car.state.z - car.prev.z) > 12;
+  const a = jump ? 1 : alpha;
+  return {
+    x: car.prev.x + (car.state.x - car.prev.x) * a,
+    z: car.prev.z + (car.state.z - car.prev.z) * a,
+    y: car.prev.y + (car.y - car.prev.y) * a,
+    yaw: car.prev.yaw + dy * a,
+  };
 }

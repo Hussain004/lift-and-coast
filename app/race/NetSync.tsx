@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { pushHudEvent, type HudSnapshot } from "@/lib/race/hud";
-import type { RapierRigidBody } from "@react-three/rapier";
+import type { SimBody } from "./sim";
 import { netRoom } from "@/lib/net/peer";
 import {
   INPUT_HZ,
@@ -321,7 +321,7 @@ export function NetClient({
 }: {
   raceRef: React.RefObject<RaceState>;
   playerInputRef: React.RefObject<{ throttle: number; brake: number; steer: number } | null>;
-  chassisRef: React.RefObject<RapierRigidBody | null>;
+  chassisRef: React.RefObject<SimBody | null>;
   remoteBuffersRef: React.RefObject<Record<number, TimedSnapshot<RemoteCarFrame>[]>>;
   netResultRef: React.RefObject<NetResultState | null>;
   /** For the "host left" banner (see lib/race/hud.ts). */

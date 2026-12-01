@@ -3,7 +3,7 @@
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useBeforePhysicsStep, useRapier } from "@react-three/rapier";
+import { useBeforePhysicsStep, useRapier } from "./sim";
 import { lineIndexAtProgress } from "@/lib/ai/racecraft";
 import { pushHudEvent, type HudSnapshot } from "@/lib/race/hud";
 import type { RaceState } from "@/lib/race/racePosition";

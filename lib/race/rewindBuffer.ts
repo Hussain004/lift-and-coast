@@ -1,6 +1,16 @@
 import type { DamageState } from "../physics/damage";
 import type { StrategyWearSample } from "./strategy";
-import type { RapierRigidBody } from "@react-three/rapier";
+/** The pose/velocity surface a car body exposes (app/race/sim.tsx SimBody). */
+export interface PoseBody {
+  translation(): { x: number; y: number; z: number };
+  rotation(): { x: number; y: number; z: number; w: number };
+  linvel(): { x: number; y: number; z: number };
+  angvel(): { x: number; y: number; z: number };
+  setTranslation(p: { x: number; y: number; z: number }, wake: boolean): void;
+  setRotation(q: { x: number; y: number; z: number; w: number }, wake: boolean): void;
+  setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void;
+  setAngvel(v: { x: number; y: number; z: number }, wake: boolean): void;
+}
 
 export interface RewindSample {
   position: { x: number; y: number; z: number };
@@ -81,7 +91,7 @@ export function createRewindBuffer(capacitySeconds: number, timestep: number) {
 }
 
 /** Reads a physics body's full dynamic state into a rewind sample. */
-export function snapshotOf(body: RapierRigidBody): RewindSample {
+export function snapshotOf(body: PoseBody): RewindSample {
   const p = body.translation();
   const r = body.rotation();
   const lv = body.linvel();
@@ -97,7 +107,7 @@ export function snapshotOf(body: RapierRigidBody): RewindSample {
 /** Writes a rewind sample back onto a body, optionally killing velocities
  * (scrubbing holds the car still at each past pose; resuming restores the
  * recorded motion so it drives away naturally). */
-export function applySnapshot(body: RapierRigidBody, sample: RewindSample, zeroVelocity: boolean) {
+export function applySnapshot(body: PoseBody, sample: RewindSample, zeroVelocity: boolean) {
   body.setTranslation(sample.position, true);
   body.setRotation(sample.rotation, true);
   body.setLinvel(zeroVelocity ? { x: 0, y: 0, z: 0 } : sample.linvel, true);

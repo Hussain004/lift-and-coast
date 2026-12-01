@@ -3,14 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import {
-  Physics,
-  RigidBody,
-  TrimeshCollider,
-  useBeforePhysicsStep,
-  useRapier,
-  type RapierRigidBody,
-} from "@react-three/rapier";
+import { Physics, useBeforePhysicsStep, useRapier, type SimBody } from "./sim";
 import { DEFAULT_CAR_SETUP, type CarSetup } from "@/lib/physics/carSetup";
 import { Car } from "./Car";
 import { AICar } from "./AICar";
@@ -228,12 +221,9 @@ function Ground({ track }: { track: TrackData }) {
         : asphaltTexture();
 
   return (
-    <RigidBody type="fixed" colliders={false} friction={0.6}>
-      <TrimeshCollider args={[positions, indices]} />
-      <mesh geometry={geometry} receiveShadow>
-        <SurfaceMaterial vertexColors map={runoffTexture} />
-      </mesh>
-    </RigidBody>
+    <mesh geometry={geometry} receiveShadow>
+      <SurfaceMaterial vertexColors map={runoffTexture} />
+    </mesh>
   );
 }
 
@@ -1060,13 +1050,13 @@ export function Scene({
   countdownRef: React.RefObject<HTMLDivElement | null>;
   countdownValueRef: React.RefObject<HTMLSpanElement | null>;
 }) {
-  const chassisRef = useRef<RapierRigidBody>(null);
+  const chassisRef = useRef<SimBody>(null);
   const raceRef = useRef<RaceState>(createRaceState(rivals.length));
   // Dev builds only: the live field on window for headless checks (see page.tsx's __liftHud).
   useEffect(() => {
     if (process.env.NODE_ENV === "production") return;
     (window as unknown as { __raceState?: React.RefObject<RaceState> }).__raceState = raceRef;
-    (window as unknown as { __liftChassis?: React.RefObject<RapierRigidBody | null> }).__liftChassis = chassisRef;
+    (window as unknown as { __liftChassis?: React.RefObject<SimBody | null> }).__liftChassis = chassisRef;
     (window as unknown as { __safetyCar?: React.RefObject<ReturnType<typeof createSafetyCarState>> }).__safetyCar = safetyCarRef;
   }, []);
   const weatherRef = useRef<WeatherHandle>(createWeatherSystem(weatherPreset));
@@ -1251,7 +1241,7 @@ export function Scene({
       {safetyCarActive && <SafetyCarVisual track={track} stateRef={safetyCarRef} raceRef={raceRef} />}
       <WeatherFX weatherRef={weatherRef} target={visualRef} fogFar={settings.fogFar} />
       <PauseInput enabled={netRole === null} onToggle={onPauseToggle} />
-      <Physics gravity={[0, -9.81, 0]} timeStep={1 / 60} paused={paused}>
+      <Physics track={track} paused={paused}>
         <RaceOpsTicker weatherRef={weatherRef} />
         {safetyCarActive && (
           <SafetyCarDriver
