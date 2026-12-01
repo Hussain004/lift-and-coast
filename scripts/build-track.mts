@@ -21,7 +21,7 @@
  * per-corner authoring work (plan section 4) and are deliberately not
  * computed here.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 interface Point {
@@ -566,6 +566,134 @@ export function locateStraightestStart(rawPath: string): number | undefined {
   return arc;
 }
 
+
+// Official-trace refinement. The bacinger polylines are hand-traced with
+// vertices up to ~40 m apart, so a corner is often one sharp vertex that the
+// spline can only round to a radius far tighter than the real road (Monza's
+// Lesmo 2 came out at ~16 m). The vendored position traces in
+// data/tracks/raw/trace are one real lap of car positions: dense in the slow
+// corners, and by construction a path a real car drove. The refined
+// centreline keeps the bacinger centreline's offset from that path, clamped
+// so the real path always lies inside the track edges, then lightly smoothed.
+// Result: the published layout and position, with the real corner radii (and
+// the current layout where a circuit changed since the polyline was drawn).
+const TRACE_EDGE_MARGIN_METERS = 1.2;
+
+function refineWithTrace(
+  base: Point[],
+  baseWidth: number[],
+  tracePath: string
+): { points: Point[]; width: number[] } {
+  const raw = JSON.parse(readFileSync(tracePath, "utf-8")) as { points: [number, number][] };
+  // Trace frame is y-up; ours is z = -north. Flip to keep handedness.
+  let trace: Point[] = raw.points.map(([x, y]) => ({ x, z: -y }));
+  trace = dedupeClose(trace, MIN_POINT_SEPARATION_METERS);
+  // Coarse rotation search (the trace frame is arbitrarily rotated), then ICP.
+  const cb = meanPoint(base);
+  const ct = meanPoint(trace);
+  const sub = base.filter((_, i) => i % 6 === 0);
+  let bestTheta = 0;
+  let bestScore = Infinity;
+  for (let deg = 0; deg < 360; deg += 2) {
+    const th = (deg * Math.PI) / 180;
+    const c = Math.cos(th);
+    const s = Math.sin(th);
+    let sum = 0;
+    for (let k = 0; k < trace.length; k += 4) {
+      const dx = trace[k].x - ct.x;
+      const dz = trace[k].z - ct.z;
+      sum += nearestSquareDistance({ x: dx * c - dz * s + cb.x, z: dx * s + dz * c + cb.z }, sub);
+    }
+    if (sum < bestScore) {
+      bestScore = sum;
+      bestTheta = th;
+    }
+  }
+  {
+    const c = Math.cos(bestTheta);
+    const s = Math.sin(bestTheta);
+    trace = trace.map((p) => {
+      const dx = p.x - ct.x;
+      const dz = p.z - ct.z;
+      return { x: dx * c - dz * s + cb.x, z: dx * s + dz * c + cb.z };
+    });
+  }
+  const { transform, rms } = fitRigidTo(base, trace);
+  trace = trace.map((p) => applyRigid(p, transform));
+  const path = resampleByArcLength(catmullRomClosed(trace, 12), RESAMPLE_SPACING_METERS);
+
+  // Nearest base point for each path point; also checks direction agreement.
+  const nearestBase = (p: Point): number => {
+    let best = Infinity;
+    let idx = 0;
+    for (let j = 0; j < base.length; j++) {
+      const d = (p.x - base[j].x) ** 2 + (p.z - base[j].z) ** 2;
+      if (d < best) {
+        best = d;
+        idx = j;
+      }
+    }
+    return idx;
+  };
+  const n = path.length;
+  const idx = path.map(nearestBase);
+  let forward = 0;
+  for (let k = 1; k < n; k++) {
+    let d = idx[k] - idx[k - 1];
+    if (d > base.length / 2) d -= base.length;
+    if (d < -base.length / 2) d += base.length;
+    if (d > 0) forward++;
+  }
+  if (forward / n < 0.8) throw new Error(`${tracePath}: trace runs against the centreline (${(forward / n).toFixed(2)})`);
+
+  const right = (k: number) => {
+    const a = path[(k - 1 + n) % n];
+    const b = path[(k + 1) % n];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    return { x: -(b.z - a.z) / len, z: (b.x - a.x) / len };
+  };
+  const limit = idx.map((j) => Math.max(0.5, baseWidth[j] / 2 - TRACE_EDGE_MARGIN_METERS));
+  let off = path.map((p, k) => {
+    const j = idx[k];
+    // Offset of the base centreline (segment projection) from the path.
+    const r = right(k);
+    const q = base[j];
+    const e = (q.x - p.x) * r.x + (q.z - p.z) * r.z;
+    return Math.max(-limit[k], Math.min(limit[k], e));
+  });
+  for (let pass = 0; pass < 3; pass++) {
+    off = smoothWrap(off, 6).map((e, k) => Math.max(-limit[k], Math.min(limit[k], e)));
+  }
+  let pts: Point[] = path.map((p, k) => {
+    const r = right(k);
+    return { x: p.x + r.x * off[k], z: p.z + r.z * off[k] };
+  });
+  // Light positional smoothing against trace noise (+-6 m), two passes.
+  for (let pass = 0; pass < 2; pass++) {
+    const xs = smoothWrap(pts.map((p) => p.x), 3);
+    const zs = smoothWrap(pts.map((p) => p.z), 3);
+    pts = xs.map((x, k) => ({ x, z: zs[k] }));
+  }
+  pts = resampleByArcLength(pts, RESAMPLE_SPACING_METERS);
+  // Rotate so index 0 is the base's start line.
+  let start = 0;
+  let bestD = Infinity;
+  for (let k = 0; k < pts.length; k++) {
+    const d = (pts[k].x - base[0].x) ** 2 + (pts[k].z - base[0].z) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      start = k;
+    }
+  }
+  pts = [...pts.slice(start), ...pts.slice(0, start)];
+  const width = pts.map((p) => baseWidth[nearestBase(p)]);
+  const clamped = off.filter((e, k) => Math.abs(e) >= limit[k] - 1e-6).length;
+  console.log(
+    `  trace: ${tracePath.split("/").pop()} aligned (rms ${rms.toFixed(2)}m), ${((100 * clamped) / n).toFixed(0)}% of the lap re-centred to fit the real path`
+  );
+  return { points: pts, width };
+}
+
 function buildTrack(
   rawPath: string,
   id: string,
@@ -615,6 +743,8 @@ function buildTrack(
   // against official telemetry traces - see the TRACKS entry). Reversed
   // before anything else, so startAtMeters is measured in driving order.
   reverse?: boolean,
+  // Vendored official position trace (see refineWithTrace).
+  tracePath?: string,
 ): TrackJson {
   const raw = JSON.parse(readFileSync(rawPath, "utf-8"));
   const feature = raw.features[0];
@@ -657,7 +787,49 @@ function buildTrack(
   const projected = lonLatToMeters(rawCoords, centerLon, centerLat);
   const controlPoints = dedupeClose(projected, MIN_POINT_SEPARATION_METERS);
   const fine = catmullRomClosed(controlPoints, 20);
-  const resampled = resampleByArcLength(fine, RESAMPLE_SPACING_METERS);
+  let resampled = resampleByArcLength(fine, RESAMPLE_SPACING_METERS);
+
+  let width: number[];
+  if (widthPath) {
+    const source = loadWidthSource(widthPath);
+    const { transform, rms } = fitRigidTo(resampled, source.points);
+    width = smoothWrap(
+      transferWidths(resampled, source, transform),
+      WIDTH_SMOOTH_HALF_WINDOW
+    );
+    const min = Math.min(...width);
+    const max = Math.max(...width);
+    console.log(
+      `  width: ${widthPath.split("/").pop()} aligned (rms ${rms.toFixed(
+        2
+      )}m), ${min.toFixed(1)}-${max.toFixed(1)}m`
+    );
+  } else if (manualWidths) {
+    const raw = resampled.map((_, i) => {
+      const d = i * RESAMPLE_SPACING_METERS;
+      const seg = manualWidths.find(([from, to]) => d >= from && d < to);
+      if (!seg) {
+        throw new Error(`${id}: no manual width covers lap station ${d}m`);
+      }
+      return seg[2];
+    });
+    width = smoothWrap(raw, WIDTH_SMOOTH_HALF_WINDOW);
+    const min = Math.min(...width);
+    const max = Math.max(...width);
+    console.log(
+      `  width: hand-authored segments (TUMFTM has no coverage), ${min.toFixed(1)}-${max.toFixed(1)}m`
+    );
+  } else {
+    width = resampled.map(() => DEFAULT_WIDTH_METERS);
+    console.log(`  width: no source file, flat ${DEFAULT_WIDTH_METERS}m`);
+  }
+
+  if (tracePath) {
+    const refined = refineWithTrace(resampled, width, tracePath);
+    resampled = refined.points;
+    width = smoothWrap(refined.width, WIDTH_SMOOTH_HALF_WINDOW);
+  }
+
 
   let elevation: number[] = resampled.map(() => 0);
   if (manualElevation) {
@@ -757,41 +929,6 @@ function buildTrack(
     );
   }
 
-  let width: number[];
-  if (widthPath) {
-    const source = loadWidthSource(widthPath);
-    const { transform, rms } = fitRigidTo(resampled, source.points);
-    width = smoothWrap(
-      transferWidths(resampled, source, transform),
-      WIDTH_SMOOTH_HALF_WINDOW
-    );
-    const min = Math.min(...width);
-    const max = Math.max(...width);
-    console.log(
-      `  width: ${widthPath.split("/").pop()} aligned (rms ${rms.toFixed(
-        2
-      )}m), ${min.toFixed(1)}-${max.toFixed(1)}m`
-    );
-  } else if (manualWidths) {
-    const raw = resampled.map((_, i) => {
-      const d = i * RESAMPLE_SPACING_METERS;
-      const seg = manualWidths.find(([from, to]) => d >= from && d < to);
-      if (!seg) {
-        throw new Error(`${id}: no manual width covers lap station ${d}m`);
-      }
-      return seg[2];
-    });
-    width = smoothWrap(raw, WIDTH_SMOOTH_HALF_WINDOW);
-    const min = Math.min(...width);
-    const max = Math.max(...width);
-    console.log(
-      `  width: hand-authored segments (TUMFTM has no coverage), ${min.toFixed(1)}-${max.toFixed(1)}m`
-    );
-  } else {
-    width = resampled.map(() => DEFAULT_WIDTH_METERS);
-    console.log(`  width: no source file, flat ${DEFAULT_WIDTH_METERS}m`);
-  }
-
   const start = resampled[0];
   const next = resampled[1];
   const tangentX = next.x - start.x;
@@ -817,6 +954,7 @@ function buildTrack(
 }
 
 const scriptDir = fileURLToPath(new URL(".", import.meta.url));
+const tracePathFor = (id: string) => `${scriptDir}/../data/tracks/raw/trace/${id}.json`;
 
 // Plan section 4 / Phase 4 (content scale-out): one raw GeoJSON per circuit
 // from the bacinger/f1-circuits dataset (MIT), built through the same
@@ -1209,7 +1347,7 @@ for (const { rawPath, id, name, widthFile, elevationFile, manualWidths, manualEl
       : autoStart && widthPath
         ? locateTumftmStart(rawPath, widthPath)
         : undefined);
-  const track = buildTrack(rawPath, id, name, widthPath, elevationPath, manualWidths, manualElevation, manualElevationBlendRadiusMeters, resolvedStart, overpasses, reverse);
+  const track = buildTrack(rawPath, id, name, widthPath, elevationPath, manualWidths, manualElevation, manualElevationBlendRadiusMeters, resolvedStart, overpasses, reverse, existsSync(tracePathFor(id)) ? tracePathFor(id) : undefined);
   writeFileSync(
     `${scriptDir}/../data/tracks/${id}.json`,
     JSON.stringify(track)
